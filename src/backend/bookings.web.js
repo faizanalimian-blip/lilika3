@@ -11,6 +11,7 @@ import {
   syncPlacesBooked
 } from 'backend/places';
 import { getSettings } from 'backend/settings';
+import { sendBookingCreatedEmails } from 'backend/emails';
 
 // Collections (see CMS_SCHEMA.md): Trips, TripOptions, Insurances, Bookings, Participants.
 const TRIPS = 'Trips';
@@ -302,6 +303,19 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
   await syncPlacesBooked(trip._id);
 
   const method = payload.paymentMethod;
+  await sendBookingCreatedEmails({
+    reference,
+    trip,
+    option,
+    insurance,
+    quote,
+    people,
+    methodLabel: METHOD_LABELS[method],
+    instructions: settings[INSTRUCTION_KEYS[method]] || '',
+    holdUntil,
+    holdDays: Number(settings.holdDays)
+  });
+
   return {
     reference,
     status: booking.status,

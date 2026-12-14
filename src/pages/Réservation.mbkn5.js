@@ -1,10 +1,8 @@
-// API Reference: https://www.wix.com/velo/reference/api-overview/introduction
-// “Hello, World!” Example: https://learn-code.wix.com/en/article/hello-world
+// Page "Réservation" (/reservation?trip=<slug>): one custom element does the whole booking.
+// Editor: custom element with tag `lilika-booking` and element ID `lilikaBooking`
+// (source file public/custom-elements/lilika-booking.js). See public/bookingPage.js.
+import { initBookingPage } from 'public/bookingPage.js';
 
 $w.onReady(function () {
-    // Write your JavaScript here
-
-    // To select an element by ID use: $w('#elementID')
-
-    // Click 'Preview' to run your code
+    initBookingPage($w);
 });
