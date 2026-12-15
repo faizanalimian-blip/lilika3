@@ -1,9 +1,134 @@
-// Home page ("Séjours 2027"): the trips list.
-// The repeater must be named #tripsRepeater and must NOT be connected to a dataset:
-// public/tripsList.js feeds it from the Trips collection (element IDs are listed in that file).
-import { initTripsList } from 'public/tripsList.js';
+// Home page "Séjours 2027": the list of trips, fed from the Trips collection.
+//
+// ELEMENTS THIS PAGE NEEDS (set these IDs in the editor)
+//   Repeater, NOT connected to a dataset ... #tripsRepeater
+//   Inside each repeater item:
+//     #tripImage (image)
+//     #tripTitle, #tripDates, #tripDuration, #tripPlace, #tripLevel (text)
+//     #tripPlaces (text, the "Plus que 3 places" badge)
+//     #tripPrice (text)
+//     #tripButton (button: "Réserver", or "Liste d'attente" when the trip is full)
+//   Outside the repeater:
+//     #levelFilter, #activityFilter, #monthFilter (dropdowns)
+//     #emptyText (text, shown when there is no trip to display)
+//
+// The button opens the page "Réservation" at /reservation?trip=<slug>.
+import wixLocation from 'wix-location-frontend';
+import { getTrips } from 'backend/trips.web';
 
-$w.onReady(function () {
-    // A problem in the list must never break the rest of the page.
-    initTripsList($w).catch((error) => console.error('Trips list is not ready', error));
+const BOOKING_PATH = '/reservation';
+
+let allTrips = [];
+
+$w.onReady(async function () {
+    try {
+        setUpRepeater();
+        await loadTrips();
+    } catch (error) {
+        // A problem in the list must never break the rest of the page.
+        console.error('Trips list is not ready', error);
+    }
 });
+
+// ---------------------------------------------------------------------
+// Repeater: how one trip card is filled. Runs once for every trip shown.
+// ---------------------------------------------------------------------
+function setUpRepeater() {
+    $w('#tripsRepeater').onItemReady(($item, trip) => {
+        $item('#tripImage').src = trip.image;
+        $item('#tripImage').alt = trip.title;
+        $item('#tripTitle').text = trip.title;
+        $item('#tripDates').text = trip.dates;
+        $item('#tripDuration').text = trip.duration;
+        $item('#tripPlace').text = trip.place;
+        $item('#tripLevel').text = trip.level || '';
+        $item('#tripPlaces').text = trip.placesBadge;
+        $item('#tripPrice').text = trip.priceText;
+        $item('#tripButton').label = trip.isFull ? "Liste d'attente" : 'Réserver';
+
+        // A full trip opens the same booking page, which then offers the waitlist.
+        $item('#tripButton').onClick(() => openBooking(trip));
+        $item('#tripImage').onClick(() => openDetails(trip));
+        $item('#tripTitle').onClick(() => openDetails(trip));
+    });
+}
+
+// ---------------------------------------------------------------------
+// Data: load the trips, fill the three filters, show the list.
+// ---------------------------------------------------------------------
+async function loadTrips() {
+    try {
+        allTrips = await getTrips();
+    } catch (error) {
+        console.error('Could not load trips', error);
+        showMessage('Impossible de charger les séjours pour le moment.');
+        return;
+    }
+
+    fillFilter('#levelFilter', 'Tous les niveaux', uniqueOptions('level', 'level'));
+    fillFilter('#activityFilter', 'Toutes les activités', uniqueOptions('activity', 'activity'));
+    fillFilter('#monthFilter', 'Tous les mois', uniqueOptions('monthKey', 'monthLabel'));
+
+    ['#levelFilter', '#activityFilter', '#monthFilter'].forEach((id) => {
+        $w(id).onChange(showTrips);
+    });
+
+    showTrips();
+}
+
+// Gives the repeater the trips that match the three filters.
+function showTrips() {
+    const level = $w('#levelFilter').value;
+    const activity = $w('#activityFilter').value;
+    const month = $w('#monthFilter').value;
+
+    const visible = allTrips.filter(
+        (trip) =>
+            (!level || trip.level === level) &&
+            (!activity || trip.activity === activity) &&
+            (!month || trip.monthKey === month)
+    );
+
+    if (visible.length === 0) {
+        showMessage('Aucun séjour ne correspond à ces filtres.');
+        return;
+    }
+    $w('#emptyText').collapse();
+    $w('#tripsRepeater').expand();
+    $w('#tripsRepeater').data = visible;
+}
+
+function showMessage(message) {
+    $w('#emptyText').text = message;
+    $w('#emptyText').expand();
+    $w('#tripsRepeater').collapse();
+}
+
+function fillFilter(selector, allLabel, options) {
+    $w(selector).options = [{ label: allLabel, value: '' }, ...options];
+    $w(selector).value = '';
+}
+
+// Distinct values, in the order the trips come in (already sorted by start date).
+function uniqueOptions(valueKey, labelKey) {
+    const seen = new Map();
+    allTrips.forEach((trip) => {
+        if (trip[valueKey] && !seen.has(trip[valueKey])) {
+            seen.set(trip[valueKey], { label: trip[labelKey], value: trip[valueKey] });
+        }
+    });
+    return [...seen.values()];
+}
+
+// ---------------------------------------------------------------------
+// Navigation
+// ---------------------------------------------------------------------
+function openBooking(trip) {
+    wixLocation.to(`${BOOKING_PATH}?trip=${encodeURIComponent(trip.slug)}`);
+}
+
+function openDetails(trip) {
+    if (trip.detailPageUrl) {
+        wixLocation.to(trip.detailPageUrl);
+    }
+}
