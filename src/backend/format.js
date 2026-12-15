@@ -51,6 +51,11 @@ export function formatDateRange(start, end) {
   return `Du ${startPart} au ${formatLongDate(end)}`;
 }
 
+// Number of days of a trip: 1 for a one-day trip, 3 for "from the 5th to the 7th".
+export function countDays(start, end) {
+  return Math.max(0, Math.round((dayNumber(end) - dayNumber(start)) / DAY_MS)) + 1;
+}
+
 // "3 jours · 2 nuits"
 export function formatDuration(start, end) {
   const nights = Math.max(0, Math.round((dayNumber(end) - dayNumber(start)) / DAY_MS));

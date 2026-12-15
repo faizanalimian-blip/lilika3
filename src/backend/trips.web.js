@@ -2,6 +2,7 @@ import { Permissions, webMethod } from 'wix-web-module';
 import wixData from 'wix-data';
 import {
   formatDateRange,
+  countDays,
   formatDuration,
   formatMoney,
   formatMonthKey,
@@ -75,6 +76,7 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
     const start = trip.startDate;
     const end = trip.endDate || trip.startDate;
     const placesLeft = getPlacesLeft(trip);
+    const days = countDays(start, end);
 
     return {
       _id: trip._id,
@@ -86,6 +88,9 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
       activity: trip.activity,
       dates: formatDateRange(start, end),
       duration: formatDuration(start, end),
+      durationDays: days,
+      durationLabel: `${days} ${days > 1 ? 'jours' : 'jour'}`,
+      guide: trip.guideName || '',
       location: trip.location || '',
       lodging: trip.lodging || '',
       place: [trip.location, trip.lodging].filter(Boolean).join(' · '),

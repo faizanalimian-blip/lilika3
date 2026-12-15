@@ -12,8 +12,13 @@
 //     #tripDates (text, the paragraph under the title)
 //     #tripPrice (text, the amount after "Price:")
 //     #tripButton (button: "Réserver", or "Liste d'attente" when the trip is full)
-//   Optional, the page works without them:
-//     #levelFilter, #activityFilter, #monthFilter (dropdowns)
+//   The 5 filters (dropdowns), all optional, the page works without them:
+//     #levelFilter     "Choisis la difficulté"
+//     #activityFilter  "Choisis l'activité"
+//     #guideFilter     "Choisis l'accompagnateur-trice" (the guide)
+//     #durationFilter  "Choisis la durée"
+//     #monthFilter     "Choisis quand partir"
+//   Also optional:
 //     #emptyText (text, shown when there is no trip to display)
 //
 // The button opens the page "Réservation" at /reservation?trip=<slug>.
@@ -21,7 +26,15 @@ import wixLocation from 'wix-location-frontend';
 import { getTrips } from 'backend/trips.web';
 
 const BOOKING_PATH = '/reservation';
-const FILTERS = ['#levelFilter', '#activityFilter', '#monthFilter'];
+// Each filter: the dropdown, the trip field it filters on, the text shown for each choice, the
+// first option (= no filter) and how the choices are ordered.
+const FILTERS = [
+    { id: '#levelFilter', key: 'level', label: 'level', all: 'Choisis la difficulté', order: 'alphabetical' },
+    { id: '#activityFilter', key: 'activity', label: 'activity', all: "Choisis l'activité", order: 'alphabetical' },
+    { id: '#guideFilter', key: 'guide', label: 'guide', all: "Choisis l'accompagnateur-trice", order: 'alphabetical' },
+    { id: '#durationFilter', key: 'durationDays', label: 'durationLabel', all: 'Choisis la durée', order: 'number' },
+    { id: '#monthFilter', key: 'monthKey', label: 'monthLabel', all: 'Choisis quand partir', order: 'date' }
+];
 
 let allTrips = [];
 
@@ -70,14 +83,13 @@ async function loadTrips() {
         return;
     }
 
-    fillFilter('#levelFilter', 'Tous les niveaux', uniqueOptions('level', 'level'));
-    fillFilter('#activityFilter', 'Toutes les activités', uniqueOptions('activity', 'activity'));
-    fillFilter('#monthFilter', 'Tous les mois', uniqueOptions('monthKey', 'monthLabel'));
-
-    FILTERS.forEach((id) => {
-        if (isDropdown(id)) {
-            $w(id).onChange(showTrips);
+    FILTERS.forEach((filter) => {
+        if (!isDropdown(filter.id)) {
+            return;
         }
+        $w(filter.id).options = [{ label: filter.all, value: '' }, ...uniqueOptions(filter)];
+        $w(filter.id).value = '';
+        $w(filter.id).onChange(showTrips);
     });
 
     showTrips();
@@ -85,16 +97,9 @@ async function loadTrips() {
 
 // Gives the repeater the trips that match the three filters.
 function showTrips() {
-    const level = filterValue('#levelFilter');
-    const activity = filterValue('#activityFilter');
-    const month = filterValue('#monthFilter');
-
-    const visible = allTrips.filter(
-        (trip) =>
-            (!level || trip.level === level) &&
-            (!activity || trip.activity === activity) &&
-            (!month || trip.monthKey === month)
-    );
+    // A trip is shown when it matches every filter that has a choice made.
+    const chosen = FILTERS.map((filter) => ({ filter, value: filterValue(filter.id) })).filter((one) => one.value !== '');
+    const visible = allTrips.filter((trip) => chosen.every(({ filter, value }) => String(trip[filter.key]) === String(value)));
 
     if (visible.length === 0) {
         showMessage('Aucun séjour ne correspond à ces filtres.');
@@ -118,25 +123,25 @@ function showMessage(message) {
 // The filters and #emptyText are optional: a page without them still shows the list.
 const isDropdown = (id) => typeof $w(id).onChange === 'function';
 const hasEmptyText = () => typeof $w('#emptyText').expand === 'function';
-const filterValue = (id) => (isDropdown(id) ? $w(id).value : '');
+const filterValue = (id) => (isDropdown(id) ? $w(id).value || '' : '');
 
-function fillFilter(selector, allLabel, options) {
-    if (!isDropdown(selector)) {
-        return;
-    }
-    $w(selector).options = [{ label: allLabel, value: '' }, ...options];
-    $w(selector).value = '';
-}
-
-// Distinct values, in the order the trips come in (already sorted by start date).
-function uniqueOptions(valueKey, labelKey) {
+// The distinct values found in the trips. The trips come sorted by start date, so "date" order
+// (the months) is simply the order they appear in.
+function uniqueOptions({ key, label, order }) {
     const seen = new Map();
     allTrips.forEach((trip) => {
-        if (trip[valueKey] && !seen.has(trip[valueKey])) {
-            seen.set(trip[valueKey], { label: trip[labelKey], value: trip[valueKey] });
+        if (trip[key] && !seen.has(trip[key])) {
+            seen.set(trip[key], { label: String(trip[label]), value: String(trip[key]) });
         }
     });
-    return [...seen.values()];
+    const options = [...seen.values()];
+    if (order === 'number') {
+        return options.sort((a, b) => Number(a.value) - Number(b.value));
+    }
+    if (order === 'alphabetical') {
+        return options.sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+    }
+    return options;
 }
 
 // ---------------------------------------------------------------------
