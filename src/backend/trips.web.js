@@ -86,6 +86,8 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
       activity: trip.activity,
       dates: formatDateRange(start, end),
       duration: formatDuration(start, end),
+      location: trip.location || '',
+      lodging: trip.lodging || '',
       place: [trip.location, trip.lodging].filter(Boolean).join(' · '),
       monthKey: formatMonthKey(start),
       monthLabel: formatMonthLabel(start),

@@ -4,11 +4,15 @@
 //   Repeater, NOT connected to a dataset ... #tripsRepeater
 //   Inside each repeater item:
 //     #tripImage (image)
-//     #tripTitle, #tripDates, #tripDuration, #tripPlace, #tripLevel (text)
-//     #tripPlaces (text, the "Plus que 3 places" badge)
-//     #tripPrice (text)
+//     #tripPlaces (text, the "Plus que 3 places" badge on the image)
+//     #tripLodging (text next to the house icon, e.g. "Refuge")
+//     #tripLocation (text next to the pin icon)
+//     #tripLevel (text next to the mountain icon)
+//     #tripTitle (text, the title)
+//     #tripDates (text, the paragraph under the title)
+//     #tripPrice (text, the amount after "Price:")
 //     #tripButton (button: "Réserver", or "Liste d'attente" when the trip is full)
-//   Outside the repeater:
+//   Optional, the page works without them:
 //     #levelFilter, #activityFilter, #monthFilter (dropdowns)
 //     #emptyText (text, shown when there is no trip to display)
 //
@@ -17,6 +21,7 @@ import wixLocation from 'wix-location-frontend';
 import { getTrips } from 'backend/trips.web';
 
 const BOOKING_PATH = '/reservation';
+const FILTERS = ['#levelFilter', '#activityFilter', '#monthFilter'];
 
 let allTrips = [];
 
@@ -37,12 +42,12 @@ function setUpRepeater() {
     $w('#tripsRepeater').onItemReady(($item, trip) => {
         $item('#tripImage').src = trip.image;
         $item('#tripImage').alt = trip.title;
+        $item('#tripPlaces').text = trip.placesBadge;
+        $item('#tripLodging').text = trip.lodging;
+        $item('#tripLocation').text = trip.location;
+        $item('#tripLevel').text = trip.level || '';
         $item('#tripTitle').text = trip.title;
         $item('#tripDates').text = trip.dates;
-        $item('#tripDuration').text = trip.duration;
-        $item('#tripPlace').text = trip.place;
-        $item('#tripLevel').text = trip.level || '';
-        $item('#tripPlaces').text = trip.placesBadge;
         $item('#tripPrice').text = trip.priceText;
         $item('#tripButton').label = trip.isFull ? "Liste d'attente" : 'Réserver';
 
@@ -69,8 +74,10 @@ async function loadTrips() {
     fillFilter('#activityFilter', 'Toutes les activités', uniqueOptions('activity', 'activity'));
     fillFilter('#monthFilter', 'Tous les mois', uniqueOptions('monthKey', 'monthLabel'));
 
-    ['#levelFilter', '#activityFilter', '#monthFilter'].forEach((id) => {
-        $w(id).onChange(showTrips);
+    FILTERS.forEach((id) => {
+        if (isDropdown(id)) {
+            $w(id).onChange(showTrips);
+        }
     });
 
     showTrips();
@@ -78,9 +85,9 @@ async function loadTrips() {
 
 // Gives the repeater the trips that match the three filters.
 function showTrips() {
-    const level = $w('#levelFilter').value;
-    const activity = $w('#activityFilter').value;
-    const month = $w('#monthFilter').value;
+    const level = filterValue('#levelFilter');
+    const activity = filterValue('#activityFilter');
+    const month = filterValue('#monthFilter');
 
     const visible = allTrips.filter(
         (trip) =>
@@ -93,18 +100,30 @@ function showTrips() {
         showMessage('Aucun séjour ne correspond à ces filtres.');
         return;
     }
-    $w('#emptyText').collapse();
+    if (hasEmptyText()) {
+        $w('#emptyText').collapse();
+    }
     $w('#tripsRepeater').expand();
     $w('#tripsRepeater').data = visible;
 }
 
 function showMessage(message) {
-    $w('#emptyText').text = message;
-    $w('#emptyText').expand();
+    if (hasEmptyText()) {
+        $w('#emptyText').text = message;
+        $w('#emptyText').expand();
+    }
     $w('#tripsRepeater').collapse();
 }
 
+// The filters and #emptyText are optional: a page without them still shows the list.
+const isDropdown = (id) => typeof $w(id).onChange === 'function';
+const hasEmptyText = () => typeof $w('#emptyText').expand === 'function';
+const filterValue = (id) => (isDropdown(id) ? $w(id).value : '');
+
 function fillFilter(selector, allLabel, options) {
+    if (!isDropdown(selector)) {
+        return;
+    }
     $w(selector).options = [{ label: allLabel, value: '' }, ...options];
     $w(selector).value = '';
 }
