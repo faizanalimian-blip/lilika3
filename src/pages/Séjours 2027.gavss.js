@@ -13,11 +13,11 @@
 //     #tripPrice (text, the amount after "Price:")
 //     #tripButton (button: "Réserver", or "Liste d'attente" when the trip is full)
 //   The 5 filters (dropdowns), all optional, the page works without them:
-//     #levelFilter     "Choisis la difficulté"
-//     #activityFilter  "Choisis l'activité"
-//     #guideFilter     "Choisis l'accompagnateur-trice" (the guide)
-//     #durationFilter  "Choisis la durée"
-//     #monthFilter     "Choisis quand partir"
+//     #levelFilter     "Choisis la difficulté"           Niveau 1, 2, 3
+//     #activityFilter  "Choisis l'activité"              En étoile, Rando, Raquette...
+//     #guideFilter     "Choisis l'accompagnateur-trice"  the guide: Caroline, Jose, Michelle
+//     #durationFilter  "Choisis la durée"                Court séjour, Voyage
+//     #monthFilter     "Choisis quand partir"            Hiver, Printemps, Vacances scolaires, Week-end
 //   Also optional:
 //     #emptyText (text, shown when there is no trip to display)
 //
@@ -26,14 +26,37 @@ import wixLocation from 'wix-location-frontend';
 import { getTrips } from 'backend/trips.web';
 
 const BOOKING_PATH = '/reservation';
-// Each filter: the dropdown, the trip field it filters on, the text shown for each choice, the
-// first option (= no filter) and how the choices are ordered.
+// Every dropdown starts with the choice "Tout" (= no filter). The other choices are the values
+// found in the trips, shown in the order below (the order of the old site); a value that is not in
+// the list yet goes after them, alphabetically. The placeholder text ("Choisis la difficulté"...)
+// is the one set in the editor.
+const ALL = 'all';
 const FILTERS = [
-    { id: '#levelFilter', key: 'level', label: 'level', all: 'Choisis la difficulté', order: 'alphabetical' },
-    { id: '#activityFilter', key: 'activity', label: 'activity', all: "Choisis l'activité", order: 'alphabetical' },
-    { id: '#guideFilter', key: 'guide', label: 'guide', all: "Choisis l'accompagnateur-trice", order: 'alphabetical' },
-    { id: '#durationFilter', key: 'durationDays', label: 'durationLabel', all: 'Choisis la durée', order: 'number' },
-    { id: '#monthFilter', key: 'monthKey', label: 'monthLabel', all: 'Choisis quand partir', order: 'date' }
+    {
+        id: '#levelFilter',
+        valuesOf: (trip) => trip.filterLevel,
+        order: ['Niveau 1', 'Niveau 2', 'Niveau 3']
+    },
+    {
+        id: '#activityFilter',
+        valuesOf: (trip) => trip.filterActivity,
+        order: ['En itinérance', 'En étoile', 'Rando', 'Raquette', 'Semi-itinérance', 'Trekking']
+    },
+    {
+        id: '#guideFilter',
+        valuesOf: (trip) => [trip.guide],
+        order: ['Caroline', 'Jose', 'Michelle']
+    },
+    {
+        id: '#durationFilter',
+        valuesOf: (trip) => trip.filterDuration,
+        order: ['Court séjour', 'Voyage']
+    },
+    {
+        id: '#monthFilter',
+        valuesOf: (trip) => trip.filterWhen,
+        order: ['Hiver', 'Printemps', 'Vacances scolaires', 'Week-end']
+    }
 ];
 
 let allTrips = [];
@@ -87,8 +110,7 @@ async function loadTrips() {
         if (!isDropdown(filter.id)) {
             return;
         }
-        $w(filter.id).options = [{ label: filter.all, value: '' }, ...uniqueOptions(filter)];
-        $w(filter.id).value = '';
+        $w(filter.id).options = [{ label: 'Tout', value: ALL }, ...choicesFor(filter)];
         $w(filter.id).onChange(showTrips);
     });
 
@@ -99,7 +121,7 @@ async function loadTrips() {
 function showTrips() {
     // A trip is shown when it matches every filter that has a choice made.
     const chosen = FILTERS.map((filter) => ({ filter, value: filterValue(filter.id) })).filter((one) => one.value !== '');
-    const visible = allTrips.filter((trip) => chosen.every(({ filter, value }) => String(trip[filter.key]) === String(value)));
+    const visible = allTrips.filter((trip) => chosen.every(({ filter, value }) => filter.valuesOf(trip).includes(value)));
 
     if (visible.length === 0) {
         showMessage('Aucun séjour ne correspond à ces filtres.');
@@ -123,25 +145,20 @@ function showMessage(message) {
 // The filters and #emptyText are optional: a page without them still shows the list.
 const isDropdown = (id) => typeof $w(id).onChange === 'function';
 const hasEmptyText = () => typeof $w('#emptyText').expand === 'function';
-const filterValue = (id) => (isDropdown(id) ? $w(id).value || '' : '');
+// "" when nothing is chosen or "Tout" is chosen.
+const filterValue = (id) => {
+    const value = isDropdown(id) ? $w(id).value : '';
+    return value && value !== ALL ? value : '';
+};
 
-// The distinct values found in the trips. The trips come sorted by start date, so "date" order
-// (the months) is simply the order they appear in.
-function uniqueOptions({ key, label, order }) {
-    const seen = new Map();
-    allTrips.forEach((trip) => {
-        if (trip[key] && !seen.has(trip[key])) {
-            seen.set(trip[key], { label: String(trip[label]), value: String(trip[key]) });
-        }
-    });
-    const options = [...seen.values()];
-    if (order === 'number') {
-        return options.sort((a, b) => Number(a.value) - Number(b.value));
-    }
-    if (order === 'alphabetical') {
-        return options.sort((a, b) => a.label.localeCompare(b.label, 'fr'));
-    }
-    return options;
+// The distinct values the trips have for this filter, as dropdown choices.
+function choicesFor(filter) {
+    const found = new Set();
+    allTrips.forEach((trip) => filter.valuesOf(trip).filter(Boolean).forEach((value) => found.add(value)));
+    const position = (value) => (filter.order.includes(value) ? filter.order.indexOf(value) : filter.order.length);
+    return [...found]
+        .sort((a, b) => position(a) - position(b) || a.localeCompare(b, 'fr'))
+        .map((value) => ({ label: value, value }));
 }
 
 // ---------------------------------------------------------------------

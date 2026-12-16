@@ -2,11 +2,8 @@ import { Permissions, webMethod } from 'wix-web-module';
 import wixData from 'wix-data';
 import {
   formatDateRange,
-  countDays,
   formatDuration,
   formatMoney,
-  formatMonthKey,
-  formatMonthLabel,
   startOfTodayUtc
 } from 'backend/format';
 import { getPlacesLeft } from 'backend/places';
@@ -20,6 +17,9 @@ const TRIP_OPTIONS = 'TripOptions';
 
 // "Plus que X places" shows at this many places left, or fewer.
 const LOW_PLACES_THRESHOLD = 3;
+
+// A "Tags" field comes back as a list, an empty one as nothing at all.
+const toList = (value) => (Array.isArray(value) ? value.filter(Boolean) : []);
 
 function placesBadge(placesLeft) {
   if (placesLeft <= 0) {
@@ -76,7 +76,6 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
     const start = trip.startDate;
     const end = trip.endDate || trip.startDate;
     const placesLeft = getPlacesLeft(trip);
-    const days = countDays(start, end);
 
     return {
       _id: trip._id,
@@ -88,14 +87,15 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
       activity: trip.activity,
       dates: formatDateRange(start, end),
       duration: formatDuration(start, end),
-      durationDays: days,
-      durationLabel: `${days} ${days > 1 ? 'jours' : 'jour'}`,
       guide: trip.guideName || '',
       location: trip.location || '',
       lodging: trip.lodging || '',
       place: [trip.location, trip.lodging].filter(Boolean).join(' · '),
-      monthKey: formatMonthKey(start),
-      monthLabel: formatMonthLabel(start),
+      // Values of the five home page dropdowns (the guide one uses `guide` above).
+      filterLevel: toList(trip.filterLevel),
+      filterWhen: toList(trip.filterWhen),
+      filterDuration: toList(trip.filterDuration),
+      filterActivity: toList(trip.filterActivity),
       placesLeft,
       placesBadge: placesBadge(placesLeft),
       isFull: placesLeft === 0,

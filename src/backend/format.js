@@ -28,16 +28,6 @@ export function formatLongDate(date) {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
-// "février 2027"
-export function formatMonthLabel(date) {
-  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
-}
-
-// "2027-02", used to filter the listing by month
-export function formatMonthKey(date) {
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
 // "Du 15 au 17 janvier 2027", "Du 30 janvier au 2 février 2027", "Le 12 décembre 2026"
 export function formatDateRange(start, end) {
   if (dayNumber(start) === dayNumber(end)) {
@@ -49,11 +39,6 @@ export function formatDateRange(start, end) {
     ? `${start.getUTCDate()}`
     : `${start.getUTCDate()} ${MONTHS[start.getUTCMonth()]}`;
   return `Du ${startPart} au ${formatLongDate(end)}`;
-}
-
-// Number of days of a trip: 1 for a one-day trip, 3 for "from the 5th to the 7th".
-export function countDays(start, end) {
-  return Math.max(0, Math.round((dayNumber(end) - dayNumber(start)) / DAY_MS)) + 1;
 }
 
 // "3 jours · 2 nuits"
