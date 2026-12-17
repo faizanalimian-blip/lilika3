@@ -26,6 +26,28 @@ import wixLocation from 'wix-location-frontend';
 import { getTrips } from 'backend/trips.web';
 
 const BOOKING_PATH = '/reservation';
+
+// Debug logs: open the browser console (F12) on the page and look for "[debug home]".
+// Set DEBUG to false to silence them.
+const DEBUG = true;
+const debug = (...args) => {
+    if (DEBUG) {
+        console.log('[debug home]', ...args);
+    }
+};
+// The elements inside a repeater item, with one property each is expected to have.
+// An ID that is missing or on the wrong kind of element has none of them.
+const ITEM_ELEMENTS = [
+    { id: '#tripImage', prop: 'src' },
+    { id: '#tripPlaces', prop: 'text' },
+    { id: '#tripLodging', prop: 'text' },
+    { id: '#tripLocation', prop: 'text' },
+    { id: '#tripLevel', prop: 'text' },
+    { id: '#tripTitle', prop: 'text' },
+    { id: '#tripDates', prop: 'text' },
+    { id: '#tripPrice', prop: 'text' },
+    { id: '#tripButton', prop: 'label' }
+];
 // Every dropdown starts with the choice "Tout" (= no filter). The other choices are the values
 // found in the trips, shown in the order below (the order of the old site); a value that is not in
 // the list yet goes after them, alphabetically. The placeholder text ("Choisis la difficulté"...)
@@ -62,6 +84,7 @@ const FILTERS = [
 let allTrips = [];
 
 $w.onReady(async function () {
+    debug('page ready');
     try {
         setUpRepeater();
         await loadTrips();
@@ -75,7 +98,9 @@ $w.onReady(async function () {
 // Repeater: how one trip card is filled. Runs once for every trip shown.
 // ---------------------------------------------------------------------
 function setUpRepeater() {
+    debug('#tripsRepeater', typeof $w('#tripsRepeater').onItemReady === 'function' ? 'found' : 'NOT FOUND: no repeater with this ID on the page');
     $w('#tripsRepeater').onItemReady(($item, trip) => {
+        checkItemElements($item);
         $item('#tripImage').src = trip.image;
         $item('#tripImage').alt = trip.title;
         $item('#tripPlaces').text = trip.placesBadge;
@@ -106,12 +131,29 @@ async function loadTrips() {
         return;
     }
 
+    debug('trips loaded:', allTrips.length);
+    allTrips.forEach((trip) => {
+        debug('trip', JSON.stringify({
+            title: trip.title,
+            slug: trip.slug,
+            guide: trip.guide,
+            level: trip.filterLevel,
+            when: trip.filterWhen,
+            duration: trip.filterDuration,
+            activity: trip.filterActivity,
+            full: trip.isFull
+        }));
+    });
+
     FILTERS.forEach((filter) => {
         if (!isDropdown(filter.id)) {
+            debug(filter.id, 'NOT FOUND: no dropdown with this ID on the page');
             return;
         }
-        $w(filter.id).options = [{ label: 'Tout', value: ALL }, ...choicesFor(filter)];
+        const options = [{ label: 'Tout', value: ALL }, ...choicesFor(filter)];
+        $w(filter.id).options = options;
         $w(filter.id).onChange(showTrips);
+        debug(filter.id, 'found,', options.length, 'options:', options.map((option) => option.label).join(' / '));
     });
 
     showTrips();
@@ -123,6 +165,7 @@ function showTrips() {
     const chosen = FILTERS.map((filter) => ({ filter, value: filterValue(filter.id) })).filter((one) => one.value !== '');
     const visible = allTrips.filter((trip) => chosen.every(({ filter, value }) => filter.valuesOf(trip).includes(value)));
 
+    debug('showing', visible.length, 'of', allTrips.length, 'trips, filters chosen:', chosen.map(({ filter, value }) => `${filter.id}=${value}`).join(', ') || 'none');
     if (visible.length === 0) {
         showMessage('Aucun séjour ne correspond à ces filtres.');
         return;
@@ -140,6 +183,23 @@ function showMessage(message) {
         $w('#emptyText').expand();
     }
     $w('#tripsRepeater').collapse();
+}
+
+// Debug only: logs, once, which element IDs the first repeater item has and which are missing.
+let itemChecked = false;
+function checkItemElements($item) {
+    if (itemChecked || !DEBUG) {
+        return;
+    }
+    itemChecked = true;
+    const missing = ITEM_ELEMENTS.filter(({ id, prop }) => {
+        try {
+            return typeof $item(id)[prop] === 'undefined';
+        } catch (error) {
+            return true;
+        }
+    }).map(({ id }) => id);
+    debug('repeater item elements missing:', missing.length ? missing.join(', ') : 'none');
 }
 
 // The filters and #emptyText are optional: a page without them still shows the list.
@@ -165,6 +225,7 @@ function choicesFor(filter) {
 // Navigation
 // ---------------------------------------------------------------------
 function openBooking(trip) {
+    debug('opening the booking page for', trip.slug);
     wixLocation.to(`${BOOKING_PATH}?trip=${encodeURIComponent(trip.slug)}`);
 }
 
