@@ -22,21 +22,41 @@
 //     #emptyText (text, shown when there is no trip to display)
 //
 // The button opens the page "Réservation" at /reservation?trip=<slug>.
+//
+// DEBUG: this page writes "[debug home]" lines to the browser console (F12, tab Console) and the
+// backend writes "[debug trips]" lines to the Wix Logs. Set DEBUG below to false to silence the page.
 import wixLocation from 'wix-location-frontend';
-import { getTrips } from 'backend/trips.web';
+import wixWindowFrontend from 'wix-window-frontend';
+import { getTrips, getTripsDebug } from 'backend/trips.web';
 
 const BOOKING_PATH = '/reservation';
 
-// Debug logs: open the browser console (F12) on the page and look for "[debug home]".
-// Set DEBUG to false to silence them.
+// ---------------------------------------------------------------------
+// Debug logs (temporary). Everything below is safe to leave on: it only reads and logs.
+// ---------------------------------------------------------------------
 const DEBUG = true;
 const debug = (...args) => {
     if (DEBUG) {
         console.log('[debug home]', ...args);
     }
 };
+const debugError = (label, error) => {
+    if (DEBUG) {
+        console.error('[debug home] ERROR', label, '| message:', error && error.message, '| code:', error && error.code, '| stack:', error && error.stack);
+    }
+};
+// Reads something that might not exist on this page, without ever throwing.
+const safe = (read, fallback = 'unknown') => {
+    try {
+        const value = read();
+        return value === undefined ? fallback : value;
+    } catch (error) {
+        return fallback;
+    }
+};
+
 // The elements inside a repeater item, with one property each is expected to have.
-// An ID that is missing or on the wrong kind of element has none of them.
+// An ID that is missing or on the wrong kind of element has neither that property nor an id.
 const ITEM_ELEMENTS = [
     { id: '#tripImage', prop: 'src' },
     { id: '#tripPlaces', prop: 'text' },
@@ -48,6 +68,7 @@ const ITEM_ELEMENTS = [
     { id: '#tripPrice', prop: 'text' },
     { id: '#tripButton', prop: 'label' }
 ];
+
 // Every dropdown starts with the choice "Tout" (= no filter). The other choices are the values
 // found in the trips, shown in the order below (the order of the old site); a value that is not in
 // the list yet goes after them, alphabetically. The placeholder text ("Choisis la difficulté"...)
@@ -82,56 +103,91 @@ const FILTERS = [
 ];
 
 let allTrips = [];
+let cardsReady = 0;
+let repeaterChecked = false;
+
+debug('page file loaded');
 
 $w.onReady(async function () {
-    debug('page ready');
+    debug('page ready | view mode:', safe(() => wixWindowFrontend.viewMode), '| address:', safe(() => wixLocation.url));
+    describePage();
     try {
         setUpRepeater();
         await loadTrips();
     } catch (error) {
         // A problem in the list must never break the rest of the page.
+        debugError('the trips list crashed', error);
         console.error('Trips list is not ready', error);
     }
+    debug('page code finished');
 });
 
 // ---------------------------------------------------------------------
 // Repeater: how one trip card is filled. Runs once for every trip shown.
 // ---------------------------------------------------------------------
 function setUpRepeater() {
-    debug('#tripsRepeater', typeof $w('#tripsRepeater').onItemReady === 'function' ? 'found' : 'NOT FOUND: no repeater with this ID on the page');
-    $w('#tripsRepeater').onItemReady(($item, trip) => {
+    debug('#tripsRepeater', isRepeater() ? 'found' : 'NOT FOUND: no repeater with this ID on the page');
+    $w('#tripsRepeater').onItemReady(($item, trip, index) => {
+        cardsReady += 1;
+        debug('card', safe(() => index, '?'), 'is being filled:', trip && trip.title);
         checkItemElements($item);
-        $item('#tripImage').src = trip.image;
-        $item('#tripImage').alt = trip.title;
-        $item('#tripPlaces').text = trip.placesBadge;
-        $item('#tripLodging').text = trip.lodging;
-        $item('#tripLocation').text = trip.location;
-        $item('#tripLevel').text = trip.level || '';
-        $item('#tripTitle').text = trip.title;
-        $item('#tripDates').text = trip.dates;
-        $item('#tripPrice').text = trip.priceText;
-        $item('#tripButton').label = trip.isFull ? "Liste d'attente" : 'Réserver';
+
+        // Each field is set on its own: one wrong ID never stops the rest of the card.
+        setProp($item, '#tripImage', 'src', trip.image);
+        setProp($item, '#tripImage', 'alt', trip.title);
+        setProp($item, '#tripPlaces', 'text', trip.placesBadge);
+        setProp($item, '#tripLodging', 'text', trip.lodging);
+        setProp($item, '#tripLocation', 'text', trip.location);
+        setProp($item, '#tripLevel', 'text', trip.level || '');
+        setProp($item, '#tripTitle', 'text', trip.title);
+        setProp($item, '#tripDates', 'text', trip.dates);
+        setProp($item, '#tripPrice', 'text', trip.priceText);
+        setProp($item, '#tripButton', 'label', trip.isFull ? "Liste d'attente" : 'Réserver');
 
         // A full trip opens the same booking page, which then offers the waitlist.
-        $item('#tripButton').onClick(() => openBooking(trip));
-        $item('#tripImage').onClick(() => openDetails(trip));
-        $item('#tripTitle').onClick(() => openDetails(trip));
+        clickOn($item, '#tripButton', () => openBooking(trip));
+        clickOn($item, '#tripImage', () => openDetails(trip));
+        clickOn($item, '#tripTitle', () => openDetails(trip));
     });
 }
 
+function setProp($item, id, prop, value) {
+    try {
+        $item(id)[prop] = value;
+    } catch (error) {
+        debugError(`could not set ${prop} of ${id}`, error);
+    }
+}
+
+function clickOn($item, id, handler) {
+    try {
+        $item(id).onClick(handler);
+    } catch (error) {
+        debugError(`could not attach a click to ${id}`, error);
+    }
+}
+
 // ---------------------------------------------------------------------
-// Data: load the trips, fill the three filters, show the list.
+// Data: load the trips, fill the five filters, show the list.
 // ---------------------------------------------------------------------
 async function loadTrips() {
+    debug('asking the backend for the trips (getTrips)...');
+    const startedAt = Date.now();
     try {
         allTrips = await getTrips();
     } catch (error) {
+        debugError('getTrips() FAILED', error);
         console.error('Could not load trips', error);
         showMessage('Impossible de charger les séjours pour le moment.');
         return;
     }
+    if (!Array.isArray(allTrips)) {
+        debug('getTrips() did not return a list, it returned:', typeof allTrips);
+        allTrips = [];
+    }
+    debug('getTrips() answered in', Date.now() - startedAt, 'ms with', allTrips.length, 'trips');
+    await debugBackendCounts();
 
-    debug('trips loaded:', allTrips.length);
     allTrips.forEach((trip) => {
         debug('trip', JSON.stringify({
             title: trip.title,
@@ -146,26 +202,36 @@ async function loadTrips() {
     });
 
     FILTERS.forEach((filter) => {
-        if (!isDropdown(filter.id)) {
-            debug(filter.id, 'NOT FOUND: no dropdown with this ID on the page');
-            return;
+        try {
+            if (!isDropdown(filter.id)) {
+                debug(filter.id, 'NOT FOUND: no dropdown with this ID on the page');
+                return;
+            }
+            const options = [{ label: 'Tout', value: ALL }, ...choicesFor(filter)];
+            $w(filter.id).options = options;
+            $w(filter.id).onChange(() => {
+                debug(filter.id, 'changed to', JSON.stringify(safe(() => $w(filter.id).value)));
+                showTrips();
+            });
+            debug(
+                filter.id, 'found | options set:', options.length, '(' + options.map((option) => option.label).join(' / ') + ')',
+                '| read back:', safe(() => $w(filter.id).options.length), 'options, value', JSON.stringify(safe(() => $w(filter.id).value))
+            );
+        } catch (error) {
+            debugError(`${filter.id} could not be set up`, error);
         }
-        const options = [{ label: 'Tout', value: ALL }, ...choicesFor(filter)];
-        $w(filter.id).options = options;
-        $w(filter.id).onChange(showTrips);
-        debug(filter.id, 'found,', options.length, 'options:', options.map((option) => option.label).join(' / '));
     });
 
     showTrips();
 }
 
-// Gives the repeater the trips that match the three filters.
+// Gives the repeater the trips that match the chosen filters.
 function showTrips() {
     // A trip is shown when it matches every filter that has a choice made.
     const chosen = FILTERS.map((filter) => ({ filter, value: filterValue(filter.id) })).filter((one) => one.value !== '');
     const visible = allTrips.filter((trip) => chosen.every(({ filter, value }) => filter.valuesOf(trip).includes(value)));
+    debug('showing', visible.length, 'of', allTrips.length, 'trips | filters chosen:', chosen.map(({ filter, value }) => `${filter.id}=${value}`).join(', ') || 'none');
 
-    debug('showing', visible.length, 'of', allTrips.length, 'trips, filters chosen:', chosen.map(({ filter, value }) => `${filter.id}=${value}`).join(', ') || 'none');
     if (visible.length === 0) {
         showMessage('Aucun séjour ne correspond à ces filtres.');
         return;
@@ -175,9 +241,11 @@ function showTrips() {
     }
     $w('#tripsRepeater').expand();
     $w('#tripsRepeater').data = visible;
+    debugRepeater();
 }
 
 function showMessage(message) {
+    debug('no list shown, message:', message, '| #emptyText', hasEmptyText() ? 'exists' : 'is NOT on the page, so nobody sees this message');
     if (hasEmptyText()) {
         $w('#emptyText').text = message;
         $w('#emptyText').expand();
@@ -185,31 +253,24 @@ function showMessage(message) {
     $w('#tripsRepeater').collapse();
 }
 
-// Debug only: logs, once, which element IDs the first repeater item has and which are missing.
-let itemChecked = false;
-function checkItemElements($item) {
-    if (itemChecked || !DEBUG) {
-        return;
-    }
-    itemChecked = true;
-    const missing = ITEM_ELEMENTS.filter(({ id, prop }) => {
-        try {
-            return typeof $item(id)[prop] === 'undefined';
-        } catch (error) {
-            return true;
-        }
-    }).map(({ id }) => id);
-    debug('repeater item elements missing:', missing.length ? missing.join(', ') : 'none');
+// The filters and #emptyText are optional: a page without them still shows the list.
+function isRepeater() {
+    return typeof $w('#tripsRepeater').onItemReady === 'function';
 }
 
-// The filters and #emptyText are optional: a page without them still shows the list.
-const isDropdown = (id) => typeof $w(id).onChange === 'function';
-const hasEmptyText = () => typeof $w('#emptyText').expand === 'function';
+function isDropdown(id) {
+    return typeof $w(id).onChange === 'function';
+}
+
+function hasEmptyText() {
+    return typeof $w('#emptyText').expand === 'function';
+}
+
 // "" when nothing is chosen or "Tout" is chosen.
-const filterValue = (id) => {
+function filterValue(id) {
     const value = isDropdown(id) ? $w(id).value : '';
     return value && value !== ALL ? value : '';
-};
+}
 
 // The distinct values the trips have for this filter, as dropdown choices.
 function choicesFor(filter) {
@@ -222,6 +283,104 @@ function choicesFor(filter) {
 }
 
 // ---------------------------------------------------------------------
+// Debug helpers (only read and log)
+// ---------------------------------------------------------------------
+
+// Lists the repeaters, dropdowns and datasets that really exist on the page, and says which of
+// the IDs this page needs are not among them.
+function describePage() {
+    if (!DEBUG) {
+        return;
+    }
+    const idsByType = {};
+    ['Repeater', 'Dropdown', 'Dataset'].forEach((type) => {
+        try {
+            const found = $w(type);
+            if (!found || typeof found.forEach !== 'function') {
+                debug(`${type}s on this page: cannot be listed`);
+                return;
+            }
+            idsByType[type] = [];
+            found.forEach((element) => idsByType[type].push('#' + element.id));
+            debug(`${type}s on this page (${idsByType[type].length}):`, idsByType[type].join(', ') || 'none');
+        } catch (error) {
+            debug(`${type}s on this page: cannot be listed (${error && error.message})`);
+        }
+    });
+    if (idsByType.Repeater && !idsByType.Repeater.includes('#tripsRepeater')) {
+        debug('MISSING: no repeater has the ID #tripsRepeater. Repeaters found:', idsByType.Repeater.join(', ') || 'none');
+    }
+    if (idsByType.Dropdown) {
+        const missing = FILTERS.map((filter) => filter.id).filter((id) => !idsByType.Dropdown.includes(id));
+        debug('filter dropdowns missing from the page:', missing.join(', ') || 'none');
+    }
+    if (idsByType.Dataset && idsByType.Dataset.length) {
+        debug('NOTE: datasets on this page (a dataset on a collection that does not exist logs "collection does not exist"):', idsByType.Dataset.join(', '));
+    }
+}
+
+// Logs, once, which element IDs the first repeater item has and which are missing.
+function checkItemElements($item) {
+    if (!DEBUG || repeaterChecked) {
+        return;
+    }
+    repeaterChecked = true;
+    const missing = ITEM_ELEMENTS.filter(({ id, prop }) => {
+        try {
+            const element = $item(id);
+            return typeof element[prop] === 'undefined' && !(typeof element.id === 'string' && element.id);
+        } catch (error) {
+            return true;
+        }
+    }).map(({ id }) => id);
+    debug('repeater item elements missing:', missing.length ? missing.join(', ') : 'none');
+}
+
+// What the backend sees in the CMS at each step, to compare with what the page received.
+async function debugBackendCounts() {
+    if (!DEBUG || typeof getTripsDebug !== 'function') {
+        return;
+    }
+    try {
+        const counts = await getTripsDebug();
+        debug('backend counts:', JSON.stringify(counts));
+        if (counts && counts.error) {
+            debug('the backend could not count the trips:', counts.error);
+        } else if (counts && counts.trips === 0) {
+            debug(
+                'HINT: the backend sees 0 rows in Trips. View mode is', safe(() => wixWindowFrontend.viewMode),
+                '. In the editor Preview the code reads the Sandbox copy of the CMS, which can be empty while the live collection has the trips.',
+                'In the CMS use Sync (live to sandbox), or test on the published site.'
+            );
+        } else if (counts && counts.trips > 0 && counts.upcoming === 0) {
+            debug('HINT: the trips exist but none is published with a start date from today on (today is', counts.today + ')');
+        }
+    } catch (error) {
+        debugError('getTripsDebug() failed', error);
+    }
+}
+
+// What the repeater looks like after it received its data, and later how many cards were built.
+function debugRepeater() {
+    if (!DEBUG) {
+        return;
+    }
+    debug(
+        'repeater data set:', safe(() => $w('#tripsRepeater').data.length), 'items | collapsed:', safe(() => $w('#tripsRepeater').collapsed),
+        '| hidden:', safe(() => $w('#tripsRepeater').hidden), '| cards filled so far:', cardsReady
+    );
+    if (!debugRepeater.timerSet) {
+        debugRepeater.timerSet = true;
+        setTimeout(() => {
+            debug(
+                'one second later: cards filled:', cardsReady, '| repeater collapsed:', safe(() => $w('#tripsRepeater').collapsed),
+                '| hidden:', safe(() => $w('#tripsRepeater').hidden)
+            );
+        }, 1000);
+    }
+}
+
+// ---------------------------------------------------------------------
 // Navigation
 // ---------------------------------------------------------------------
 function openBooking(trip) {
@@ -230,6 +389,7 @@ function openBooking(trip) {
 }
 
 function openDetails(trip) {
+    debug('opening the details page for', trip.slug, '->', trip.detailPageUrl || 'no detail page set');
     if (trip.detailPageUrl) {
         wixLocation.to(trip.detailPageUrl);
     }

@@ -70,6 +70,11 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
     wixData.query(TRIP_OPTIONS).ascending('sortOrder').limit(1000).find()
   ]);
 
+  // Debug line, read it in the Wix Logs.
+  console.log(
+    `[debug trips] getTrips: ${tripsResult.items.length} trips (${tripsResult.totalCount} match), ${optionsResult.items.length} options`
+  );
+
   const optionsByTrip = groupOptionsByTrip(optionsResult.items);
 
   return tripsResult.items.map((trip) => {
@@ -102,4 +107,38 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
       priceText: formatPrice(optionsByTrip.get(trip._id) || [])
     };
   });
+});
+
+/**
+ * TEMPORARY, for debugging the home page: how many rows each step of getTrips sees.
+ * Remove it together with the "[debug home]" logs of the page "Séjours 2027".
+ */
+export const getTripsDebug = webMethod(Permissions.Anyone, async () => {
+  try {
+    const today = startOfTodayUtc();
+    const [trips, published, upcoming, options] = await Promise.all([
+      wixData.query(TRIPS).count(),
+      wixData.query(TRIPS).eq('published', true).count(),
+      wixData.query(TRIPS).eq('published', true).ge('startDate', today).count(),
+      wixData.query(TRIP_OPTIONS).count()
+    ]);
+    const sample = await wixData.query(TRIPS).limit(3).find();
+    const result = {
+      today: today.toISOString(),
+      trips,
+      published,
+      upcoming,
+      options,
+      sample: sample.items.map((trip) => ({
+        title: trip.title,
+        published: trip.published,
+        startDate: trip.startDate instanceof Date ? trip.startDate.toISOString() : String(trip.startDate)
+      }))
+    };
+    console.log('[debug trips] getTripsDebug:', JSON.stringify(result));
+    return result;
+  } catch (error) {
+    console.error('[debug trips] getTripsDebug failed', error);
+    return { error: String((error && error.message) || error) };
+  }
 });
