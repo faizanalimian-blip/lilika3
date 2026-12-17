@@ -299,6 +299,7 @@ class LilikaBooking extends HTMLElement {
     if (!this._built) {
       this._build();
     }
+    this._resumeJob();
     if (this.getAttribute('slug') !== null) {
       this._start(this.getAttribute('slug'));
     } else {
@@ -314,6 +315,9 @@ class LilikaBooking extends HTMLElement {
 
   disconnectedCallback() {
     clearTimeout(this._watchdog);
+    // Wix can create a first copy of the element and drop it when the page code starts. A copy that
+    // is no longer on the page stops asking the page code and stops counting down.
+    this._pauseJob();
     if (this._resizer) {
       this._resizer.disconnect();
     }
@@ -412,6 +416,15 @@ class LilikaBooking extends HTMLElement {
     }
     const job = this._queue.shift();
     this._inflight = job;
+    job.attempts = 0;
+    job.acked = false;
+    this._arm(job);
+  }
+
+  // Starts the countdown of a request and sends it until the page code confirms it.
+  _arm(job) {
+    clearTimeout(job.timer);
+    clearTimeout(job.resend);
     job.timer = setTimeout(() => {
       if (this._inflight === job) {
         debug('request #' + job.id, job.action, 'TIMED OUT after', job.timeout, 'ms: no answer from the page code', job.acked ? '(it had received the request)' : '(it NEVER confirmed receiving the request)');
@@ -421,10 +434,29 @@ class LilikaBooking extends HTMLElement {
         this._pump();
       }
     }, job.timeout);
-    job.attempts = 0;
-    job.acked = false;
-    this._sendRpc(job);
-    this._scheduleResend(job);
+    if (!job.acked) {
+      this._sendRpc(job);
+      this._scheduleResend(job);
+    }
+  }
+
+  _pauseJob() {
+    const job = this._inflight;
+    if (job) {
+      clearTimeout(job.timer);
+      clearTimeout(job.resend);
+      job.paused = true;
+    }
+  }
+
+  _resumeJob() {
+    const job = this._inflight;
+    if (job && job.paused) {
+      job.paused = false;
+      job.attempts = 0;
+      debug('back on the page, request #' + job.id, job.action, 'goes on');
+      this._arm(job);
+    }
   }
 
   _sendRpc(job) {
