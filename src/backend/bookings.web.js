@@ -36,6 +36,10 @@ const INSTRUCTION_KEYS = {
   eusko: 'euskoInstructions',
   cash: 'cashInstructions'
 };
+// Caroline fills in her payment details (IBAN, cheque address...) in the Settings collection. While a
+// text is still empty, the visitor reads this sentence instead of an empty box.
+const FALLBACK_INSTRUCTIONS = 'Lilika vous communique très prochainement les informations de règlement.';
+const instructionsFor = (settings, method) => settings[INSTRUCTION_KEYS[method]] || FALLBACK_INSTRUCTIONS;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -108,15 +112,26 @@ export const getBookingConfig = webMethod(Permissions.Anyone, async (slug) => {
     methods: allowedMethods(settings).map((value) => ({
       value,
       label: METHOD_LABELS[value],
-      instructions: settings[INSTRUCTION_KEYS[value]] || ''
+      instructions: instructionsFor(settings, value)
     })),
     holdDays: Number(settings.holdDays),
     balanceDaysBefore: Number(settings.balanceDaysBefore)
   };
 });
 
-function clean(value) {
-  return typeof value === 'string' ? value.trim() : '';
+// Text from a visitor is trimmed and cut to a sensible length.
+// An undefined value is left out of what is written to the CMS.
+function withoutEmpty(object) {
+  Object.keys(object).forEach((key) => {
+    if (object[key] === undefined) {
+      delete object[key];
+    }
+  });
+  return object;
+}
+
+function clean(value, max = 300) {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
 function cleanPerson(person = {}, index) {
@@ -128,7 +143,7 @@ function cleanPerson(person = {}, index) {
     phone: clean(person.phone),
     emergencyName: isLead ? clean(person.emergencyName) : '',
     emergencyPhone: isLead ? clean(person.emergencyPhone) : '',
-    notes: clean(person.notes),
+    notes: clean(person.notes, 1000),
     birthDate: clean(person.birthDate),
     birthPlace: clean(person.birthPlace),
     address: clean(person.address),
@@ -146,6 +161,8 @@ function validateBooking({ people, insured, acceptedTerms, paymentMethod, method
       const birthDate = new Date(person.birthDate);
       if (
         Number.isNaN(birthDate.getTime()) ||
+        birthDate.getUTCFullYear() < 1900 ||
+        birthDate > new Date() ||
         !person.birthPlace ||
         !person.address ||
         !person.postalCode ||
@@ -201,6 +218,12 @@ async function generateReference(trip) {
 
 async function cancelBooking(booking, reason) {
   await wixData.update(BOOKINGS, { ...booking, status: 'cancelled', cancelReason: reason }, { suppressAuth: true });
+  // The places this booking held go back to the trip right away.
+  try {
+    await syncPlacesBooked(booking.trip);
+  } catch (error) {
+    console.error('Could not update the places after cancelling', error);
+  }
 }
 
 /**
@@ -212,7 +235,7 @@ async function cancelBooking(booking, reason) {
  * does not fit is cancelled, so the trip is never oversold.
  */
 export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) => {
-  const people = (Array.isArray(payload.participants) ? payload.participants : []).map(cleanPerson);
+  const people = (Array.isArray(payload.participants) ? payload.participants.slice(0, 50) : []).map(cleanPerson);
   const context = await loadBookingContext(payload);
   const { trip, option, insurance, settings } = context;
   const methods = allowedMethods(settings);
@@ -250,8 +273,6 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     dueNow: quote.dueNow,
     amountPaid: 0,
     balanceDue: quote.balanceDue,
-    // A "Date" field takes text: 2027-01-05
-    balanceDueDate: quote.balanceDueDate ? toDateOnly(quote.balanceDueDate) : null,
     paymentMode: quote.paymentMode,
     paymentMethod: payload.paymentMethod,
     status: 'pending_payment',
@@ -262,6 +283,10 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     cgvAcceptedAt: new Date(),
     notes: lead.notes
   };
+  if (quote.balanceDueDate) {
+    // A "Date" field takes text: 2027-01-05
+    bookingData.balanceDueDate = toDateOnly(quote.balanceDueDate);
+  }
   if (insurance) {
     bookingData.insurance = insurance._id;
   }
@@ -270,7 +295,7 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
   // Does it still fit, counting the manual places and the older bookings first?
   const active = await getActiveBookings(trip._id);
   const upToThis = active.slice(0, active.findIndex((other) => other._id === booking._id) + 1);
-  if (getManualPlaces(trip) + countParticipants(upToThis) > Number(trip.totalPlaces)) {
+  if (getManualPlaces(trip) + countParticipants(upToThis) > (Number(trip.totalPlaces) || 0)) {
     await cancelBooking(booking, 'no_places');
     throw new Error('Il ne reste plus assez de places pour ce séjour.');
   }
@@ -278,7 +303,7 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
   try {
     await wixData.bulkInsert(
       PARTICIPANTS,
-      people.map((person, index) => ({
+      people.map((person, index) => withoutEmpty({
         booking: booking._id,
         isLead: index === 0,
         firstName: person.firstName,
@@ -312,7 +337,7 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     quote,
     people,
     methodLabel: METHOD_LABELS[method],
-    instructions: settings[INSTRUCTION_KEYS[method]] || '',
+    instructions: instructionsFor(settings, method),
     holdUntil,
     holdDays: Number(settings.holdDays)
   });
@@ -325,7 +350,7 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     participantsCount: people.length,
     paymentMethod: method,
     methodLabel: METHOD_LABELS[method],
-    instructions: settings[INSTRUCTION_KEYS[method]] || '',
+    instructions: instructionsFor(settings, method),
     holdDays: Number(settings.holdDays),
     holdUntilText: formatLongDate(holdUntil),
     display: quote.display
