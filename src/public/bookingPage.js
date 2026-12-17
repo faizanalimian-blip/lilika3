@@ -50,8 +50,24 @@ export function initBookingPage($w) {
   debug(ELEMENT_ID, 'found');
 
   // The listeners come first, so the element's first request is never missed.
+  // The element sends a request again until it is confirmed, so the same request can arrive more
+  // than once. Each one runs only once; a repeat just gets the same answer again.
+  const handled = new Map(); // "session:id" -> the answer once there is one, null while it runs
+
   element.on('rpc', async (event) => {
-    const { id, action, payload } = event.detail || {};
+    const { id, action, payload, session } = event.detail || {};
+    const key = (session || '') + ':' + id;
+    // Confirms the request arrived, so the element stops sending it again.
+    element.setAttribute('rpc-ack', String(id));
+    if (handled.has(key)) {
+      const earlier = handled.get(key);
+      debug('request #' + id, action, 'arrived again:', earlier ? 'sending the same answer again' : 'still running, nothing to do');
+      if (earlier) {
+        element.setAttribute('rpc-reply', earlier);
+      }
+      return;
+    }
+    handled.set(key, null);
     const run = ACTIONS[action];
     const startedAt = Date.now();
     debug('request #' + id, 'from the element:', action, '| fields:', Object.keys(payload || {}).join(', ') || 'none');
@@ -66,7 +82,9 @@ export function initBookingPage($w) {
       console.warn('[debug booking] request failed:', action, '| message:', error && error.message, '| stack:', error && error.stack);
     }
     debug('answer to #' + id, action, reply.ok ? 'ok' : 'ERROR: ' + reply.error, '|', Date.now() - startedAt, 'ms');
-    element.setAttribute('rpc-reply', JSON.stringify(reply));
+    const answer = JSON.stringify(reply);
+    handled.set(key, answer);
+    element.setAttribute('rpc-reply', answer);
   });
 
   element.on('navigate', (event) => {

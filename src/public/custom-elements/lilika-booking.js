@@ -2,7 +2,8 @@
 //
 // A Wix custom element cannot call the backend itself, so it talks to the page code
 // (public/bookingPage.js) with the same pattern as the other projects:
-//   in:  attributes   slug (trip), rpc-reply (answer to a request), home-url, cgv-url
+//   in:  attributes   slug (trip), rpc-reply (answer to a request), rpc-ack (request received),
+//                     home-url, cgv-url
 //   out: events       rpc (a request for the backend), navigate, contentResize
 // Every price shown comes from the server (backend/pricing.js). Nothing is calculated here.
 //
@@ -26,6 +27,11 @@ const STEP_LABELS = ['Séjour', 'Réservation', 'Inscription', 'Paiement', 'Conf
 const DEFAULT_ERROR = 'Une erreur est survenue. Merci de réessayer.';
 const TIMEOUT_ERROR = 'Le serveur met trop de temps à répondre. Merci de réessayer dans un instant.';
 const RPC_TIMEOUT_MS = 30000;
+// Wix connects the page code's listeners to the element a little after the element starts. A request
+// sent before that is lost, so every request is sent again until the page code confirms (rpc-ack) that
+// it received it. The page code ignores a request it has already seen, so nothing runs twice.
+const RESEND_DELAYS_MS = [300, 700, 1200, 2000];
+const MAX_RESENDS = 20;
 const BOOKING_TIMEOUT_MS = 60000;
 const START_TIMEOUT_MS = 10000;
 const LOW_PLACES = 3;
@@ -259,7 +265,7 @@ h3 { font-family: 'Oswald', 'Arial Narrow', Arial, sans-serif; font-weight: 500;
 
 class LilikaBooking extends HTMLElement {
   static get observedAttributes() {
-    return ['slug', 'rpc-reply', 'home-url', 'cgv-url'];
+    return ['slug', 'rpc-reply', 'rpc-ack', 'home-url', 'cgv-url'];
   }
 
   constructor() {
@@ -267,6 +273,7 @@ class LilikaBooking extends HTMLElement {
     this._root = this.attachShadow({ mode: 'open' });
     this._built = false;
     this._seq = 0;
+    this._session = Math.random().toString(36).slice(2, 10);
     this._queue = [];
     this._inflight = null;
     this._startedFor = null;
@@ -319,6 +326,8 @@ class LilikaBooking extends HTMLElement {
     debug('attribute', name, name === 'rpc-reply' ? '(an answer of ' + String(newValue).length + ' characters)' : JSON.stringify(newValue));
     if (name === 'rpc-reply') {
       this._onReply(newValue);
+    } else if (name === 'rpc-ack') {
+      this._onAck(newValue);
     } else if (name === 'slug' && this.isConnected && this._built) {
       this._start(newValue);
     }
@@ -405,16 +414,52 @@ class LilikaBooking extends HTMLElement {
     this._inflight = job;
     job.timer = setTimeout(() => {
       if (this._inflight === job) {
-        debug('request #' + job.id, job.action, 'TIMED OUT after', job.timeout, 'ms: no answer from the page code');
+        debug('request #' + job.id, job.action, 'TIMED OUT after', job.timeout, 'ms: no answer from the page code', job.acked ? '(it had received the request)' : '(it NEVER confirmed receiving the request)');
+        clearTimeout(job.resend);
         this._inflight = null;
         job.reject(Object.assign(new Error(TIMEOUT_ERROR), { timeout: true }));
         this._pump();
       }
     }, job.timeout);
-    debug('sending request #' + job.id, job.action);
+    job.attempts = 0;
+    job.acked = false;
+    this._sendRpc(job);
+    this._scheduleResend(job);
+  }
+
+  _sendRpc(job) {
+    debug('sending request #' + job.id, job.action, job.attempts ? '(attempt ' + (job.attempts + 1) + ')' : '');
     this.dispatchEvent(
-      new CustomEvent('rpc', { detail: { id: job.id, action: job.action, payload: job.payload }, bubbles: true, composed: true })
+      new CustomEvent('rpc', {
+        detail: { session: this._session, id: job.id, action: job.action, payload: job.payload },
+        bubbles: true,
+        composed: true
+      })
     );
+  }
+
+  // Sends the request again until the page code confirms it has it.
+  _scheduleResend(job) {
+    const delay = RESEND_DELAYS_MS[Math.min(job.attempts, RESEND_DELAYS_MS.length - 1)];
+    job.resend = setTimeout(() => {
+      if (this._inflight !== job || job.acked || job.attempts >= MAX_RESENDS) {
+        return;
+      }
+      job.attempts += 1;
+      debug('request #' + job.id, job.action, 'not confirmed by the page code yet, sending it again');
+      this._sendRpc(job);
+      this._scheduleResend(job);
+    }, delay);
+  }
+
+  // The page code says it received request <id>: no need to send it again.
+  _onAck(value) {
+    const job = this._inflight;
+    if (job && String(job.id) === String(value) && !job.acked) {
+      job.acked = true;
+      clearTimeout(job.resend);
+      debug('request #' + job.id, job.action, 'confirmed by the page code');
+    }
   }
 
   _onReply(raw) {
@@ -431,6 +476,7 @@ class LilikaBooking extends HTMLElement {
     }
     debug('answer for request #' + job.id, job.action, reply.ok ? 'ok' : 'ERROR: ' + reply.error);
     clearTimeout(job.timer);
+    clearTimeout(job.resend);
     this._inflight = null;
     if (reply.ok) {
       job.resolve(reply.data);
