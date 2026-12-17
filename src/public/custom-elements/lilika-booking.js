@@ -10,6 +10,15 @@
 // element ID `lilikaBooking`, stretch it to the full width of the page.
 
 const TAG = 'lilika-booking';
+
+// Debug logs (temporary): open the browser console (F12) and look for "[debug booking element]".
+// Never logs what a visitor typed, nor the content of an answer. Set DEBUG to false to silence them.
+const DEBUG = true;
+const debug = (...args) => {
+  if (DEBUG) {
+    console.log('[debug booking element]', ...args);
+  }
+};
 const FONTS_URL =
   'https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600&family=Raleway:wght@400;500;600;700&display=swap';
 
@@ -277,6 +286,8 @@ class LilikaBooking extends HTMLElement {
   }
 
   connectedCallback() {
+    const box = this.getBoundingClientRect();
+    debug('connected | slug attribute:', JSON.stringify(this.getAttribute('slug')), '| size:', Math.round(box.width) + 'x' + Math.round(box.height));
     ensureFonts();
     if (!this._built) {
       this._build();
@@ -287,6 +298,7 @@ class LilikaBooking extends HTMLElement {
       // The page code sets the slug when it is ready. If it never does, do not spin forever.
       this._watchdog = setTimeout(() => {
         if (this._startedFor === null) {
+          debug('no slug attribute after', START_TIMEOUT_MS, 'ms: the page code never answered. Is the page code of "Réservation" running and the element ID #lilikaBooking?');
           this._showMessage('Réservation indisponible', 'Impossible de charger la réservation pour le moment. Merci de réessayer plus tard.');
         }
       }, START_TIMEOUT_MS);
@@ -304,6 +316,7 @@ class LilikaBooking extends HTMLElement {
     if (newValue === null) {
       return;
     }
+    debug('attribute', name, name === 'rpc-reply' ? '(an answer of ' + String(newValue).length + ' characters)' : JSON.stringify(newValue));
     if (name === 'rpc-reply') {
       this._onReply(newValue);
     } else if (name === 'slug' && this.isConnected && this._built) {
@@ -392,11 +405,13 @@ class LilikaBooking extends HTMLElement {
     this._inflight = job;
     job.timer = setTimeout(() => {
       if (this._inflight === job) {
+        debug('request #' + job.id, job.action, 'TIMED OUT after', job.timeout, 'ms: no answer from the page code');
         this._inflight = null;
         job.reject(Object.assign(new Error(TIMEOUT_ERROR), { timeout: true }));
         this._pump();
       }
     }, job.timeout);
+    debug('sending request #' + job.id, job.action);
     this.dispatchEvent(
       new CustomEvent('rpc', { detail: { id: job.id, action: job.action, payload: job.payload }, bubbles: true, composed: true })
     );
@@ -411,8 +426,10 @@ class LilikaBooking extends HTMLElement {
     }
     const job = this._inflight;
     if (!job || !reply || reply.id !== job.id) {
+      debug('an answer arrived that no request is waiting for, ignored | answer id:', reply && reply.id, '| waiting for:', job && job.id);
       return;
     }
+    debug('answer for request #' + job.id, job.action, reply.ok ? 'ok' : 'ERROR: ' + reply.error);
     clearTimeout(job.timer);
     this._inflight = null;
     if (reply.ok) {
@@ -439,6 +456,7 @@ class LilikaBooking extends HTMLElement {
   }
 
   _navigate(to) {
+    debug('asking the page to go to', JSON.stringify(to));
     this.dispatchEvent(new CustomEvent('navigate', { detail: { to }, bubbles: true, composed: true }));
   }
 
@@ -448,6 +466,7 @@ class LilikaBooking extends HTMLElement {
     if (this._startedFor === slug) {
       return;
     }
+    debug('starting for trip', JSON.stringify(slug));
     this._startedFor = slug;
     clearTimeout(this._watchdog);
     this._quote = null;
@@ -1134,4 +1153,7 @@ class LilikaBooking extends HTMLElement {
 
 if (!customElements.get(TAG)) {
   customElements.define(TAG, LilikaBooking);
+  debug('file loaded, <' + TAG + '> registered');
+} else {
+  debug('file loaded, but <' + TAG + '> was already registered');
 }
