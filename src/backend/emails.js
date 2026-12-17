@@ -2,7 +2,8 @@
 // A missing template, a missing address or a failed send is logged and never breaks the action:
 // the booking is already saved in the CMS before any e-mail is tried.
 import { contacts, triggeredEmails } from 'wix-crm-backend';
-import { formatDateRange, formatLongDate } from 'backend/format';
+import { formatDateRange, formatLongDate, formatMoney } from 'backend/format';
+import { METHOD_IN_SENTENCE, METHOD_LABELS, instructionsFor } from 'backend/paymentMethods';
 
 // The ID given to each triggered email in Wix must match this table (email-templates/README.md).
 export const EMAIL_TEMPLATES = {
@@ -151,5 +152,130 @@ export async function sendBookingCreatedEmails(booking, { adminEmail = ADMIN_NOT
     ]);
   } catch (error) {
     console.error('[emails] booking e-mails failed', (error && error.message) || error);
+  }
+}
+
+// ---------- e-mails of the payment follow up (confirmation, reminders, waitlist) ----------
+// Each sender gets rows read from the CMS and never throws: a failed e-mail is logged and the
+// booking work around it goes on. They return true when Wix took the e-mail.
+
+const toRecipient = (lead) => ({ email: lead.email, firstName: lead.firstName, lastName: lead.lastName, phone: lead.phone });
+
+const moneyLeft = (amount) => formatMoney(Math.max(0, Math.round(Number(amount) * 100) / 100));
+
+/** Variables of "lilika_payment_received": Caroline recorded a payment. */
+export function paymentReceivedVariables({ booking, trip, lead, amount, method }) {
+  let balanceLine = '';
+  if (booking.status === 'deposit_paid' && Number(booking.balanceDue) > 0) {
+    balanceLine = booking.balanceDueDate
+      ? `Solde de ${formatMoney(booking.balanceDue)} à régler avant le ${formatLongDate(booking.balanceDueDate)}.`
+      : `Solde de ${formatMoney(booking.balanceDue)} à régler avant le départ.`;
+  } else if (booking.status === 'pending_payment') {
+    balanceLine = `Il reste ${moneyLeft(booking.dueNow - booking.amountPaid)} à régler pour confirmer votre place.`;
+  }
+  return {
+    headline: booking.status === 'deposit_paid' ? 'Votre acompte est bien reçu' : 'Votre règlement est bien reçu',
+    firstName: lead.firstName,
+    receivedLine: `nous avons bien reçu votre règlement de ${formatMoney(amount)} ${METHOD_IN_SENTENCE[method] || ''}`.trim() + '.',
+    tripTitle: trip.title,
+    tripDates: datesForTable(trip),
+    reference: booking.reference,
+    balanceLine
+  };
+}
+
+export async function sendPaymentReceivedEmail(details) {
+  try {
+    return await sendEmail('paymentReceived', toRecipient(details.lead), paymentReceivedVariables(details));
+  } catch (error) {
+    console.error('[emails] payment e-mail failed', (error && error.message) || error);
+    return false;
+  }
+}
+
+/** Variables of "lilika_hold_expiring": the held place ends soon and nothing was received. */
+export function holdExpiringVariables({ booking, trip, lead, settings }) {
+  return {
+    firstName: lead.firstName,
+    reference: booking.reference,
+    tripTitle: trip.title,
+    tripDatesInline: datesInSentence(trip),
+    dueNow: moneyLeft(booking.dueNow - booking.amountPaid),
+    holdUntil: formatLongDate(booking.holdUntil),
+    methodLabel: METHOD_LABELS[booking.paymentMethod] || '',
+    instructions: oneLine(instructionsFor(settings, booking.paymentMethod))
+  };
+}
+
+export async function sendHoldExpiringEmail(details) {
+  try {
+    return await sendEmail('holdExpiring', toRecipient(details.lead), holdExpiringVariables(details));
+  } catch (error) {
+    console.error('[emails] hold warning e-mail failed', (error && error.message) || error);
+    return false;
+  }
+}
+
+/** Variables of "lilika_hold_expired": the booking was cancelled for lack of payment. */
+export function holdExpiredVariables({ booking, trip, lead }) {
+  return {
+    firstName: lead.firstName,
+    reference: booking.reference,
+    tripTitle: trip.title,
+    tripDatesInline: datesInSentence(trip),
+    reservationUrl: bookingUrl(trip.slug)
+  };
+}
+
+export async function sendHoldExpiredEmail(details) {
+  try {
+    return await sendEmail('holdExpired', toRecipient(details.lead), holdExpiredVariables(details));
+  } catch (error) {
+    console.error('[emails] hold expired e-mail failed', (error && error.message) || error);
+    return false;
+  }
+}
+
+/** Variables of "lilika_balance_reminder": the balance is due soon. */
+export function balanceReminderVariables({ booking, trip, lead }) {
+  const how = METHOD_IN_SENTENCE[booking.paymentMethod];
+  return {
+    firstName: lead.firstName,
+    reference: booking.reference,
+    tripTitle: trip.title,
+    tripDatesInline: datesInSentence(trip),
+    balanceAmount: formatMoney(booking.balanceDue),
+    balanceDate: booking.balanceDueDate ? formatLongDate(booking.balanceDueDate) : 'la date convenue',
+    // The online balance payment page comes with Systempay: until then the button leads to the site.
+    paymentUrl: SITE_URL,
+    paymentLine: how ? `Vous pouvez aussi régler ${how} en indiquant la référence ${booking.reference}.` : ''
+  };
+}
+
+export async function sendBalanceReminderEmail(details) {
+  try {
+    return await sendEmail('balanceReminder', toRecipient(details.lead), balanceReminderVariables(details));
+  } catch (error) {
+    console.error('[emails] balance reminder e-mail failed', (error && error.message) || error);
+    return false;
+  }
+}
+
+/** Variables of "lilika_waitlist_spot": a place is free on a trip someone was waiting for. */
+export function waitlistSpotVariables({ trip, person }) {
+  return {
+    firstName: person.firstName,
+    tripTitle: trip.title,
+    tripDatesInline: datesInSentence(trip),
+    reservationUrl: bookingUrl(trip.slug)
+  };
+}
+
+export async function sendWaitlistSpotEmail(details) {
+  try {
+    return await sendEmail('waitlistSpot', toRecipient(details.person), waitlistSpotVariables(details));
+  } catch (error) {
+    console.error('[emails] waitlist e-mail failed', (error && error.message) || error);
+    return false;
   }
 }

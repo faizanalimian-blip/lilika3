@@ -12,6 +12,7 @@ import {
   syncPlacesBooked
 } from 'backend/places';
 import { getSettings } from 'backend/settings';
+import { METHOD_LABELS, OFFLINE_METHODS, instructionsFor } from 'backend/paymentMethods';
 import { sendBookingCreatedEmails } from 'backend/emails';
 
 // Collections (see CMS_SCHEMA.md): Trips, TripOptions, Insurances, Bookings, Participants.
@@ -21,26 +22,6 @@ const INSURANCES = 'Insurances';
 const BOOKINGS = 'Bookings';
 const PARTICIPANTS = 'Participants';
 
-// Online card payment is added last, so for now every booking is an offline one.
-const OFFLINE_METHODS = ['transfer', 'cheque', 'ancv', 'eusko', 'cash'];
-const METHOD_LABELS = {
-  transfer: 'Virement',
-  cheque: 'Chèque',
-  ancv: 'Chèques-vacances ANCV',
-  eusko: 'Eusko',
-  cash: 'Espèces'
-};
-const INSTRUCTION_KEYS = {
-  transfer: 'transferInstructions',
-  cheque: 'chequeInstructions',
-  ancv: 'ancvInstructions',
-  eusko: 'euskoInstructions',
-  cash: 'cashInstructions'
-};
-// Caroline fills in her payment details (IBAN, cheque address...) in the Settings collection. While a
-// text is still empty, the visitor reads this sentence instead of an empty box.
-const FALLBACK_INSTRUCTIONS = 'Lilika vous communique très prochainement les informations de règlement.';
-const instructionsFor = (settings, method) => settings[INSTRUCTION_KEYS[method]] || FALLBACK_INSTRUCTIONS;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
