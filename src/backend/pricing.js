@@ -1,6 +1,6 @@
 import wixData from 'wix-data';
 import { addDays, dayNumber, formatLongDate, formatMoney, isFromToday } from 'backend/format';
-import { getPlacesLeft } from 'backend/places';
+import { getPlacesLeft, withLivePlaces } from 'backend/places';
 import { getSettings } from 'backend/settings';
 
 // All prices are worked out here, on the server. The browser only ever displays them.
@@ -62,7 +62,8 @@ export async function loadBookingContext({ tripId, optionId, insuranceId }) {
     throw new Error("Cette assurance n'est pas disponible.");
   }
 
-  return { trip, option, insurance: insurance || null, settings, placesLeft: getPlacesLeft(trip) };
+  const [liveTrip] = await withLivePlaces([trip]);
+  return { trip, option, insurance: insurance || null, settings, placesLeft: getPlacesLeft(liveTrip) };
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   getActiveBookings,
   getManualPlaces,
   getPlacesLeft,
+  withLivePlaces,
   syncPlacesBooked
 } from 'backend/places';
 import { getSettings } from 'backend/settings';
@@ -78,7 +79,8 @@ export const getBookingConfig = webMethod(Permissions.Anyone, async (slug) => {
     wixData.query(INSURANCES).eq('active', true).ascending('sortOrder').limit(20).find(),
     getSettings()
   ]);
-  const placesLeft = getPlacesLeft(trip);
+  const [liveTrip] = await withLivePlaces([trip]);
+  const placesLeft = getPlacesLeft(liveTrip);
 
   const insurances = await Promise.all(
     insurancesResult.items.map(async (insurance) => ({

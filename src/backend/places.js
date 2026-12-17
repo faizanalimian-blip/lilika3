@@ -33,6 +33,29 @@ export async function getActiveBookings(tripId) {
   );
 }
 
+// Trips.placesBooked is only a copy and goes stale when a booking is deleted or changed by hand in the
+// CMS. The pages read the places through this function instead: the number is counted again from the
+// active bookings (one query for all the trips given).
+export async function withLivePlaces(trips) {
+  try {
+    const { items } = await wixData
+      .query(BOOKINGS)
+      .hasSome('status', ACTIVE_STATUSES)
+      .limit(1000)
+      .find({ suppressAuth: true });
+    const byTrip = new Map();
+    items.forEach((booking) => {
+      const tripId = booking.trip && typeof booking.trip === 'object' ? booking.trip._id : booking.trip;
+      byTrip.set(tripId, (byTrip.get(tripId) || 0) + (Number(booking.participantsCount) || 0));
+    });
+    return trips.map((trip) => ({ ...trip, placesBooked: byTrip.get(trip._id) || 0 }));
+  } catch (error) {
+    // Better the stored copy than no page at all.
+    console.error('Could not count the booked places, using the stored number', error);
+    return trips;
+  }
+}
+
 export function countParticipants(bookings) {
   return bookings.reduce((sum, booking) => sum + (Number(booking.participantsCount) || 0), 0);
 }

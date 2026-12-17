@@ -7,7 +7,7 @@ import {
   isFromToday,
   toDate
 } from 'backend/format';
-import { getPlacesLeft } from 'backend/places';
+import { getPlacesLeft, withLivePlaces } from 'backend/places';
 
 // Collections (English keys, see CMS_SCHEMA.md):
 //   Trips:       title, slug, activity, level, startDate, endDate, location, lodging,
@@ -72,7 +72,7 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
 
   // The date is checked here, not in the query: a "Date" field holds text, which a query cannot
   // compare with a Date (it matched nothing).
-  const upcoming = tripsResult.items.filter((trip) => isFromToday(trip.startDate));
+  const upcoming = await withLivePlaces(tripsResult.items.filter((trip) => isFromToday(trip.startDate)));
 
   // Debug line, read it in the Wix Logs.
   console.log(
