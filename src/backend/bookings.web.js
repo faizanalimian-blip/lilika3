@@ -1,7 +1,7 @@
 import { Permissions, webMethod } from 'wix-web-module';
 import wixData from 'wix-data';
 import { mediaManager } from 'wix-media-backend';
-import { formatDateRange, formatLongDate, formatMoney, startOfTodayUtc, toStaticImageUrl } from 'backend/format';
+import { formatDateRange, formatLongDate, formatMoney, isFromToday, toDate, toDateOnly, toStaticImageUrl } from 'backend/format';
 import { calculateQuote, loadBookingContext } from 'backend/pricing';
 import {
   countParticipants,
@@ -65,7 +65,7 @@ async function toDownloadUrl(file) {
 export const getBookingConfig = webMethod(Permissions.Anyone, async (slug) => {
   const { items: trips } = await wixData.query(TRIPS).eq('slug', slug).eq('published', true).limit(1).find();
   const trip = trips[0];
-  if (!trip || trip.startDate < startOfTodayUtc()) {
+  if (!trip || !isFromToday(trip.startDate)) {
     throw new Error("Ce séjour n'est plus disponible.");
   }
 
@@ -178,7 +178,7 @@ function validateBooking({ people, insured, acceptedTerms, paymentMethod, method
 
 // "LLK-27-0001": trip year and a running number. Checked against existing references.
 async function generateReference(trip) {
-  const prefix = `LLK-${String(trip.startDate.getUTCFullYear()).slice(-2)}-`;
+  const prefix = `LLK-${String(toDate(trip.startDate).getUTCFullYear()).slice(-2)}-`;
   const { totalCount } = await wixData
     .query(BOOKINGS)
     .startsWith('reference', prefix)
@@ -250,7 +250,8 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     dueNow: quote.dueNow,
     amountPaid: 0,
     balanceDue: quote.balanceDue,
-    balanceDueDate: quote.balanceDueDate,
+    // A "Date" field takes text: 2027-01-05
+    balanceDueDate: quote.balanceDueDate ? toDateOnly(quote.balanceDueDate) : null,
     paymentMode: quote.paymentMode,
     paymentMethod: payload.paymentMethod,
     status: 'pending_payment',
@@ -287,7 +288,7 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
         emergencyName: person.emergencyName,
         emergencyPhone: person.emergencyPhone,
         notes: person.notes,
-        birthDate: insurance ? new Date(person.birthDate) : undefined,
+        birthDate: insurance ? toDateOnly(person.birthDate) : undefined,
         birthPlace: person.birthPlace,
         address: person.address,
         postalCode: person.postalCode,

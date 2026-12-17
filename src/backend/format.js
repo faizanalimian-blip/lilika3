@@ -1,5 +1,9 @@
 // Shared French formatting and date helpers. Plain backend module (not callable from the browser).
-// Dates from "Date" CMS fields are read in UTC, so a trip on 5 February is always 5 February.
+// Dates are read in UTC, so a trip on 5 February is always 5 February.
+//
+// A CMS field of type "Date" comes back as TEXT ("2027-03-07"), a "Date and time" field as a Date
+// object. toDate() accepts both (and the REST shape { $date }), so every helper below works with
+// whatever the CMS gives.
 
 const MONTHS = [
   'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
@@ -9,7 +13,29 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const NBSP = ' ';
 const NARROW_NBSP = ' ';
 
-export function dayNumber(date) {
+export function toDate(value) {
+  if (value instanceof Date) {
+    return value;
+  }
+  if (value && typeof value === 'object' && value.$date) {
+    return new Date(value.$date);
+  }
+  if (typeof value === 'string') {
+    const text = value.trim();
+    const dayOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    return dayOnly ? new Date(Date.UTC(Number(dayOnly[1]), Number(dayOnly[2]) - 1, Number(dayOnly[3]))) : new Date(text);
+  }
+  return new Date(NaN);
+}
+
+// "2027-03-07": the value to store in a CMS field of type "Date".
+export function toDateOnly(value) {
+  const date = toDate(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+}
+
+export function dayNumber(value) {
+  const date = toDate(value);
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
 
@@ -23,13 +49,21 @@ export function startOfTodayUtc() {
   return today;
 }
 
+// True when the day is today or later. A missing or invalid date is not "from today on".
+export function isFromToday(value) {
+  return toDate(value).getTime() >= startOfTodayUtc().getTime();
+}
+
 // "5 février 2027"
-export function formatLongDate(date) {
+export function formatLongDate(value) {
+  const date = toDate(value);
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
 // "Du 15 au 17 janvier 2027", "Du 30 janvier au 2 février 2027", "Le 12 décembre 2026"
-export function formatDateRange(start, end) {
+export function formatDateRange(startValue, endValue) {
+  const start = toDate(startValue);
+  const end = toDate(endValue);
   if (dayNumber(start) === dayNumber(end)) {
     return `Le ${formatLongDate(end)}`;
   }

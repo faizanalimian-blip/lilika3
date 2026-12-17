@@ -1,5 +1,5 @@
 import wixData from 'wix-data';
-import { addDays, dayNumber, formatLongDate, formatMoney, startOfTodayUtc } from 'backend/format';
+import { addDays, dayNumber, formatLongDate, formatMoney, isFromToday } from 'backend/format';
 import { getPlacesLeft } from 'backend/places';
 import { getSettings } from 'backend/settings';
 
@@ -52,7 +52,7 @@ export async function loadBookingContext({ tripId, optionId, insuranceId }) {
     getSettings()
   ]);
 
-  if (!trip || !trip.published || trip.startDate < startOfTodayUtc()) {
+  if (!trip || !trip.published || !isFromToday(trip.startDate)) {
     throw new Error("Ce séjour n'est plus disponible.");
   }
   if (!option || refId(option.trip) !== trip._id) {

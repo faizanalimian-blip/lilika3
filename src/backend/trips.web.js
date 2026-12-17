@@ -4,7 +4,8 @@ import {
   formatDateRange,
   formatDuration,
   formatMoney,
-  startOfTodayUtc
+  isFromToday,
+  toDate
 } from 'backend/format';
 import { getPlacesLeft } from 'backend/places';
 
@@ -63,21 +64,24 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
     wixData
       .query(TRIPS)
       .eq('published', true)
-      .ge('startDate', startOfTodayUtc())
       .ascending('startDate')
       .limit(100)
       .find(),
     wixData.query(TRIP_OPTIONS).ascending('sortOrder').limit(1000).find()
   ]);
 
+  // The date is checked here, not in the query: a "Date" field holds text, which a query cannot
+  // compare with a Date (it matched nothing).
+  const upcoming = tripsResult.items.filter((trip) => isFromToday(trip.startDate));
+
   // Debug line, read it in the Wix Logs.
   console.log(
-    `[debug trips] getTrips: ${tripsResult.items.length} trips (${tripsResult.totalCount} match), ${optionsResult.items.length} options`
+    `[debug trips] getTrips: ${upcoming.length} upcoming of ${tripsResult.items.length} published trips, ${optionsResult.items.length} options`
   );
 
   const optionsByTrip = groupOptionsByTrip(optionsResult.items);
 
-  return tripsResult.items.map((trip) => {
+  return upcoming.map((trip) => {
     const start = trip.startDate;
     const end = trip.endDate || trip.startDate;
     const placesLeft = getPlacesLeft(trip);
@@ -115,24 +119,22 @@ export const getTrips = webMethod(Permissions.Anyone, async () => {
  */
 export const getTripsDebug = webMethod(Permissions.Anyone, async () => {
   try {
-    const today = startOfTodayUtc();
-    const [trips, published, upcoming, options] = await Promise.all([
+    const [trips, publishedResult, options] = await Promise.all([
       wixData.query(TRIPS).count(),
-      wixData.query(TRIPS).eq('published', true).count(),
-      wixData.query(TRIPS).eq('published', true).ge('startDate', today).count(),
+      wixData.query(TRIPS).eq('published', true).limit(100).find(),
       wixData.query(TRIP_OPTIONS).count()
     ]);
-    const sample = await wixData.query(TRIPS).limit(3).find();
     const result = {
-      today: today.toISOString(),
+      today: new Date().toISOString().slice(0, 10),
       trips,
-      published,
-      upcoming,
+      published: publishedResult.items.length,
+      upcoming: publishedResult.items.filter((trip) => isFromToday(trip.startDate)).length,
       options,
-      sample: sample.items.map((trip) => ({
+      sample: publishedResult.items.slice(0, 3).map((trip) => ({
         title: trip.title,
-        published: trip.published,
-        startDate: trip.startDate instanceof Date ? trip.startDate.toISOString() : String(trip.startDate)
+        startDate: String(trip.startDate),
+        startDateType: trip.startDate instanceof Date ? 'Date' : typeof trip.startDate,
+        readAs: toDate(trip.startDate).toISOString()
       }))
     };
     console.log('[debug trips] getTripsDebug:', JSON.stringify(result));
