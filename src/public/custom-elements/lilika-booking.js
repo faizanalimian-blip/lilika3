@@ -150,6 +150,13 @@ h3 { font-family: 'Oswald', 'Arial Narrow', Arial, sans-serif; font-weight: 500;
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .field { min-width: 0; }
 .field.wide { grid-column: 1 / -1; }
+/* Label, box and error message share the rows of the form, so a long label that wraps on two or
+   more lines never pushes its box lower than the box next to it. Older browsers keep the plain layout. */
+@supports (grid-template-rows: subgrid) {
+  .grid2 { row-gap: 0; }
+  .grid2 > .field { display: grid; grid-template-rows: subgrid; grid-row: span 3; row-gap: 0; padding-bottom: 14px; }
+  .grid2 > .sub-block { margin-bottom: 14px; }
+}
 .field label { display: block; font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
 .opt { font-weight: 400; color: var(--muted); }
 .field input, .field select, .field textarea { width: 100%; padding: 12px 14px; border: 1.5px solid var(--field); border-radius: 6px; font-size: 16px; color: #000; background: #fff; }
