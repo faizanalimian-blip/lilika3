@@ -96,6 +96,28 @@ export function toStaticImageUrl(value) {
   return match ? `https://static.wixstatic.com/media/${match[1]}` : '';
 }
 
+// Only a web address may become a link: anything else (javascript:, data:) is dropped.
+export function toWebUrl(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return /^https?:\/\/\S+$/i.test(text) ? text : '';
+}
+
+// A Wix document field holds "wix:document://v1/ugd/<fileId>.pdf/<fileName>". A file of the Media
+// Manager is public at /_files/ugd/<fileId>.pdf and that address does not expire, unlike a download
+// link, so it is safe inside an e-mail. An ordinary web address is kept as it is.
+const SITE_FILES_URL = 'https://www.lilika.fr/_files/';
+export function toStaticFileUrl(value) {
+  if (typeof value !== 'string' || !value) {
+    return '';
+  }
+  const web = toWebUrl(value);
+  if (web) {
+    return web;
+  }
+  const match = /^wix:document:\/\/v1\/(ugd\/[^/#?]+)/.exec(value);
+  return match ? `${SITE_FILES_URL}${match[1]}` : '';
+}
+
 // 290 -> "290 €", 2600 -> "2 600 €", 24.65 -> "24,65 €"
 export function formatMoney(amount) {
   const isWhole = Math.abs(amount - Math.round(amount)) < 0.001;

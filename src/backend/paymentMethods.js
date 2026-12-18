@@ -32,4 +32,25 @@ export const INSTRUCTION_KEYS = {
 // text is still empty, the visitor reads this sentence instead of an empty box.
 export const FALLBACK_INSTRUCTIONS = 'Lilika vous communique très prochainement les informations de règlement.';
 
-export const instructionsFor = (settings, method) => settings[INSTRUCTION_KEYS[method]] || FALLBACK_INSTRUCTIONS;
+// With a RIB uploaded, a transfer needs no "we will contact you": the customer downloads the RIB.
+export const RIB_INSTRUCTIONS = 'Indiquez votre référence de réservation en libellé du virement.';
+
+export function instructionsFor(settings, method) {
+  const own = settings[INSTRUCTION_KEYS[method]];
+  if (own) {
+    return own;
+  }
+  return method === 'transfer' && settings.ribUrl ? RIB_INSTRUCTIONS : FALLBACK_INSTRUCTIONS;
+}
+
+// A file the customer can open to pay by this method (today only the RIB of a transfer).
+export function documentFor(settings, method) {
+  return method === 'transfer' && settings.ribUrl ? { label: 'Télécharger le RIB (PDF)', url: settings.ribUrl } : null;
+}
+
+// The same instructions for an e-mail, where a button is not possible: the address follows the text.
+export function instructionsWithDocument(settings, method) {
+  const document = documentFor(settings, method);
+  const text = instructionsFor(settings, method);
+  return document ? `${text}\n${document.label} : ${document.url}` : text;
+}

@@ -1,7 +1,7 @@
 import { Permissions, webMethod } from 'wix-web-module';
 import wixData from 'wix-data';
 import { mediaManager } from 'wix-media-backend';
-import { formatDateRange, formatLongDate, formatMoney, isFromToday, toDate, toDateOnly, toStaticImageUrl } from 'backend/format';
+import { formatDateRange, formatLongDate, formatMoney, isFromToday, toDate, toDateOnly, toStaticImageUrl, toWebUrl } from 'backend/format';
 import { calculateQuote, loadBookingContext } from 'backend/pricing';
 import {
   countParticipants,
@@ -12,7 +12,7 @@ import {
   syncPlacesBooked
 } from 'backend/places';
 import { getSettings } from 'backend/settings';
-import { METHOD_LABELS, OFFLINE_METHODS, instructionsFor } from 'backend/paymentMethods';
+import { METHOD_LABELS, OFFLINE_METHODS, documentFor, instructionsFor, instructionsWithDocument } from 'backend/paymentMethods';
 import { sendBookingCreatedEmails } from 'backend/emails';
 
 // Collections (see CMS_SCHEMA.md): Trips, TripOptions, Insurances, Bookings, Participants.
@@ -81,6 +81,8 @@ export const getBookingConfig = webMethod(Permissions.Anyone, async (slug) => {
       place: [trip.location, trip.lodging].filter(Boolean).join(' · '),
       level: trip.level || '',
       image: toStaticImageUrl(trip.image),
+      // The page of the trip (technical sheet, terms, insurance) that already exists on the site.
+      infoUrl: toWebUrl(trip.detailPageUrl),
       placesLeft,
       isFull: placesLeft <= 0
     },
@@ -95,7 +97,8 @@ export const getBookingConfig = webMethod(Permissions.Anyone, async (slug) => {
     methods: allowedMethods(settings).map((value) => ({
       value,
       label: METHOD_LABELS[value],
-      instructions: instructionsFor(settings, value)
+      instructions: instructionsFor(settings, value),
+      document: documentFor(settings, value)
     })),
     holdDays: Number(settings.holdDays),
     balanceDaysBefore: Number(settings.balanceDaysBefore)
@@ -320,7 +323,7 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     quote,
     people,
     methodLabel: METHOD_LABELS[method],
-    instructions: instructionsFor(settings, method),
+    instructions: instructionsWithDocument(settings, method),
     holdUntil,
     holdDays: Number(settings.holdDays)
   });
@@ -334,6 +337,8 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     paymentMethod: method,
     methodLabel: METHOD_LABELS[method],
     instructions: instructionsFor(settings, method),
+    document: documentFor(settings, method),
+    infoUrl: toWebUrl(trip.detailPageUrl),
     holdDays: Number(settings.holdDays),
     holdUntilText: formatLongDate(holdUntil),
     display: quote.display

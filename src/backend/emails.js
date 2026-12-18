@@ -2,8 +2,8 @@
 // A missing template, a missing address or a failed send is logged and never breaks the action:
 // the booking is already saved in the CMS before any e-mail is tried.
 import { contacts, triggeredEmails } from 'wix-crm-backend';
-import { formatDateRange, formatLongDate, formatMoney } from 'backend/format';
-import { METHOD_IN_SENTENCE, METHOD_LABELS, instructionsFor } from 'backend/paymentMethods';
+import { formatDateRange, formatLongDate, formatMoney, toWebUrl } from 'backend/format';
+import { METHOD_IN_SENTENCE, METHOD_LABELS, instructionsWithDocument } from 'backend/paymentMethods';
 
 // The ID given to each triggered email in Wix must match this table (email-templates/README.md).
 export const EMAIL_TEMPLATES = {
@@ -50,6 +50,9 @@ export const datesInSentence = (trip) => {
   const dates = datesForTable(trip);
   return dates.charAt(0).toLowerCase() + dates.slice(1);
 };
+
+// The page of the trip (technical sheet, terms, insurance). The home page when a trip has none.
+export const tripInfoUrl = (trip) => toWebUrl(trip.detailPageUrl) || SITE_URL;
 
 export const bookingUrl = (slug) => `${SITE_URL}${BOOKING_PATH}?trip=${encodeURIComponent(slug)}`;
 
@@ -109,6 +112,7 @@ export function bookingPendingVariables({ reference, trip, option, insurance, qu
     balanceLine: quote.balanceDue > 0 ? `Solde de ${display.balanceDue} à régler avant le ${display.balanceDate}.` : '',
     methodLabel,
     instructions: oneLine(instructions),
+    tripInfoUrl: tripInfoUrl(trip),
     holdUntil: formatLongDate(holdUntil),
     holdDays
   };
@@ -180,6 +184,7 @@ export function paymentReceivedVariables({ booking, trip, lead, amount, method }
     tripTitle: trip.title,
     tripDates: datesForTable(trip),
     reference: booking.reference,
+    tripInfoUrl: tripInfoUrl(trip),
     balanceLine
   };
 }
@@ -203,7 +208,7 @@ export function holdExpiringVariables({ booking, trip, lead, settings }) {
     dueNow: moneyLeft(booking.dueNow - booking.amountPaid),
     holdUntil: formatLongDate(booking.holdUntil),
     methodLabel: METHOD_LABELS[booking.paymentMethod] || '',
-    instructions: oneLine(instructionsFor(settings, booking.paymentMethod))
+    instructions: oneLine(instructionsWithDocument(settings, booking.paymentMethod))
   };
 }
 

@@ -60,6 +60,11 @@ function esc(value) {
   );
 }
 
+// Only a web address may become a link (the CMS is edited by people: never trust javascript: or data:).
+const safeHref = (url) => (typeof url === 'string' && /^https?:\/\/\S+$/i.test(url.trim()) ? url.trim() : '');
+const linkButton = (url, label, kind = '') =>
+  safeHref(url) ? `<a class="btn ${kind}" href="${esc(safeHref(url))}" target="_blank" rel="noopener">${esc(label)}</a>` : '';
+
 const plural = (count, one, many) => `${count} ${count > 1 ? many : one}`;
 
 // Browsers ignore @font-face inside a shadow root, so the fonts are linked once in the page head.
@@ -177,6 +182,10 @@ h3 { font-family: 'Oswald', 'Arial Narrow', Arial, sans-serif; font-weight: 500;
 .offline-box { margin-top: 16px; border: 1px dashed var(--orange-mid); border-radius: 10px; padding: 16px 18px; }
 .offline-box h4 { font-weight: 700; color: #000; margin-bottom: 6px; }
 .offline-box p + p { margin-top: 8px; }
+a.btn { text-decoration: none; }
+.offline-box .btn { margin-top: 4px; }
+.sum-link { display: inline-block; margin-top: 12px; font-weight: 600; color: var(--orange-dark); }
+.doc-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 22px 0 4px; }
 .pre { white-space: pre-line; }
 
 /* buttons */
@@ -703,6 +712,7 @@ class LilikaBooking extends HTMLElement {
         <div class="meta"><div>${icon('calendar', 18)}<span>${esc(trip.dates)}</span></div>
           ${trip.place ? `<div>${icon('pin', 18)}<span>${esc(trip.place)}</span></div>` : ''}
           ${trip.level ? `<div>${icon('mountain', 18)}<span>${esc(trip.level)}</span></div>` : ''}</div>
+        ${safeHref(trip.infoUrl) ? `<a class="sum-link" href="${esc(safeHref(trip.infoUrl))}" target="_blank" rel="noopener">Voir la page du séjour</a>` : ''}
         ${rows}</div></div>`;
     const image = this._summary.querySelector('.sum-art img');
     if (image) {
@@ -1042,6 +1052,7 @@ class LilikaBooking extends HTMLElement {
     }
     box.innerHTML = `<div class="offline-box"><h4>${esc(method.label)} : ${esc(this._quote.display.dueNow)}</h4>
       ${method.instructions ? `<p class="pre">${esc(method.instructions)}</p>` : ''}
+      ${method.document ? `<p>${linkButton(method.document.url, method.document.label, 'secondary')}</p>` : ''}
       <p>Votre place est réservée pendant <strong>${plural(this._config.holdDays, 'jour', 'jours')}</strong> en attendant votre règlement. Caroline confirme dès réception.</p></div>`;
   }
 
@@ -1092,6 +1103,9 @@ class LilikaBooking extends HTMLElement {
     const first = (this._people[0] && this._people[0].firstName) || '';
     const d = result.display;
     const hasBalance = Boolean(d.balanceDate);
+    const docLinks =
+      linkButton(result.document && result.document.url, result.document && result.document.label) +
+      linkButton(result.infoUrl, 'Fiche technique, CGV et assurances', 'secondary');
 
     this._main.innerHTML = `<div class="confirm"><div class="confirm-icon">${icon('clock', 34)}</div>
         <h2 tabindex="-1" data-focus>Place réservée${first ? `, ${esc(first)}` : ''} !</h2>
@@ -1111,6 +1125,7 @@ class LilikaBooking extends HTMLElement {
           <li><span class="tl-dot"></span><div>Votre règlement (${esc(result.methodLabel)})<small>Avant le ${esc(result.holdUntilText)}${result.instructions ? `, ${esc(result.instructions)}` : ''}</small></div></li>
           ${hasBalance ? `<li><span class="tl-dot"></span><div>Solde de ${esc(d.balanceDue)}<small>À régler avant le ${esc(d.balanceDate)}</small></div></li>` : ''}
           <li><span class="tl-dot"></span><div>Votre séjour<small>${esc(result.dates)}</small></div></li></ul></div></div>
+      ${docLinks ? `<div class="doc-links">${docLinks}</div>` : ''}
       <div class="nav" style="justify-content:center"><button type="button" class="btn secondary" data-action="home">Retour aux séjours</button></div>`;
     this._people = [];
     this._announce('Votre place est réservée.');

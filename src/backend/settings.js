@@ -1,4 +1,5 @@
 import wixData from 'wix-data';
+import { toStaticFileUrl } from 'backend/format';
 
 // One row in the "Settings" collection, edited by Caroline in her dashboard.
 // Anything she leaves empty falls back to these defaults, so the flow still works.
@@ -10,6 +11,7 @@ export const DEFAULT_SETTINGS = {
   holdDays: 7,
   maxParticipantsPerBooking: 8,
   enabledMethods: ['transfer', 'cheque', 'ancv', 'eusko', 'cash'],
+  ribPdf: '',
   transferInstructions: '',
   chequeInstructions: '',
   ancvInstructions: '',
@@ -27,5 +29,7 @@ export async function getSettings() {
       settings[key] = value;
     }
   });
+  // The RIB (bank details) as a PDF the customer can download. Empty when none is uploaded.
+  settings.ribUrl = toStaticFileUrl(settings.ribPdf);
   return settings;
 }
